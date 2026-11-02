@@ -18,11 +18,7 @@
 
 #![allow(non_upper_case_globals, non_snake_case, non_camel_case_types)]
 
-use {
-    crate::engine::sound::{S_StartButtonSlotSound, info::Sfx},
-    alloc::string::String,
-    core::ptr,
-};
+use {crate::engine::sound::info::Sfx, alloc::string::String, core::ptr};
 
 use crate::{
     engine::{
@@ -43,7 +39,7 @@ use crate::{
             mobj::MobjId,
             plats::PlatState,
             setup::LevelState,
-            switch::{MAXBUTTONS, button_t},
+            switch::{MAXBUTTONS, button_t, start_button_sound},
             tick::ThinkerKind,
         },
         render_3d::{
@@ -1187,8 +1183,8 @@ pub unsafe fn P_UpdateSpecials(world: &mut World) {
             }
             // Vanilla Doom passes `&buttonlist[i].soundorg`, the address
             // of the field, which plays the click from around map point
-            // (0, 0).
-            S_StartButtonSlotSound(world, i, Sfx::Swtchn as i32);
+            // (0, 0). Play it from the switch's sector as intended.
+            start_button_sound(world, button.soundorg, Sfx::Swtchn as i32);
             world.active.buttons[i] = button_t::EMPTY;
         }
     }

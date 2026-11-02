@@ -95,13 +95,6 @@ pub enum SoundOrigin {
     /// (`sector_t::soundorg`); used by moving floors, ceilings, doors,
     /// platforms and switches.
     Sector(SectorId),
-    /// Vanilla's switch reset click: `P_UpdateSpecials` passes the address
-    /// of `buttonlist[slot].soundorg` instead of the origin that field holds,
-    /// so the sound code reads `x` and `y` from the 32-bit `button_t` layout
-    /// after it, the next slot's `btexture` and `btimer`: a point a few map
-    /// units from (0, 0). Past the last slot C reads beyond the array; here
-    /// the point is (0, 0).
-    ButtonSlot(usize),
 }
 
 impl SoundOrigin {
@@ -119,11 +112,6 @@ impl SoundOrigin {
                 let soundorg = world.level.sectors[sector].soundorg;
                 (soundorg.x, soundorg.y)
             }
-            Self::ButtonSlot(slot) => world
-                .active
-                .buttons
-                .get(slot + 1)
-                .map_or((0, 0), |next| (next.btexture, next.btimer)),
         }
     }
 }
@@ -546,13 +534,6 @@ pub fn S_StartNonPositionalSound(sfx_id: i32) {
 /// the sector always belongs to the loaded level.
 pub fn S_StartSectorSound(world: &World, sector: SectorId, sfx_id: i32) {
     S_StartOriginSound(Some(world), Some(SoundOrigin::Sector(sector)), sfx_id)
-}
-
-/// Start an SFX from button slot `slot`'s misplaced vanilla origin, as
-/// `P_UpdateSpecials` plays the switch reset click (see
-/// [`SoundOrigin::ButtonSlot`]).
-pub fn S_StartButtonSlotSound(world: &World, slot: usize, sfx_id: i32) {
-    S_StartOriginSound(Some(world), Some(SoundOrigin::ButtonSlot(slot)), sfx_id)
 }
 
 /// The listener positional sounds are heard from: the console player's
