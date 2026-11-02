@@ -14,9 +14,16 @@ readme = "README.md"
 name = "room"
 path = "src/lib.rs"
 
+[[bin]]
+name = "room"
+path = "src/main.rs"
+
 [features]
 dhat-heap = ["dep:dhat"]
 rangecheck = []
+# Build the binary with the placeholder Vesper platform (src/platform/vesper)
+# instead of the winit/wgpu/rodio host platform, to compile-check it on a host.
+platform-vesper = []
 
 # The engine library is `no_std` + `alloc` and uses only these.
 [dependencies]
@@ -28,6 +35,35 @@ log = "0.4"
 
 # Optional heap profiler (use with --features dhat-heap).
 dhat = { version = "0.3", optional = true }
+
+# The host platform of the `room` binary (src/platform/host). Bare-metal
+# targets and Vesper do not build it, so the library checks there without
+# these.
+[target.'cfg(not(any(target_os = "none", target_os = "vesper")))'.dependencies]
+# Cross-platform window creation and event handling.
+winit = "0.30"
+
+# Cross-platform GPU API.
+wgpu = { version = "29", features = ["wgsl"] }
+
+# Blocking async executor – used to wait for wgpu futures.
+pollster = "0.4"
+
+# Safe transmutation between byte slices and typed buffers.
+bytemuck = { version = "1", features = ["derive"] }
+
+# Cross-platform audio playback, used for SFX.
+rodio = "0.22"
+
+# Pure-Rust SF2 soundfont synthesizer, used for Doom music playback.
+rustysynth = "1"
+
+# Simple logger backed by stderr.
+env_logger = "0.11"
+
+[lints.rust]
+# Vesper's custom target sets `target_os = "vesper"` (src/platform/mod.rs).
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("vesper"))'] }
 
 [profile.release]
 lto = true
