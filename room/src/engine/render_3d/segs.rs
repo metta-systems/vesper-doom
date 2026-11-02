@@ -83,8 +83,11 @@ const MAXLIGHTSCALE: usize = 48;
 /// Shift applied to a column scale value to derive an index into `scalelight[n]`.
 const LIGHTSCALESHIFT: u32 = 12;
 
-/// Mask for the fine-angle table (8192 entries, indices 0..=8191).
-const FINEMASK: usize = 0x1FFF;
+/// Mask that wraps a fine angle into `finetangent` (4096 entries, half a
+/// turn). Tangent repeats every half turn, so the wrapped index is the
+/// correct tangent; vanilla instead reads past the table into `finesine`
+/// for a wall seen edge-on at the screen edge.
+const FINETANGENTMASK: usize = 0x0FFF;
 
 /// Maximum number of drawsegs that can be stored per frame.
 const MAXDRAWSEGS: usize = 256;
@@ -525,7 +528,7 @@ unsafe fn R_RenderSegLoop(
                 (wall.rw_centerangle.wrapping_add(view.xtoviewangle[rw_x])) >> ANGLETOFINESHIFT;
             texturecolumn = wall.rw_offset
                 - FixedMul(
-                    tables::finetangent_vanilla(angle as usize & FINEMASK),
+                    tables::finetangent[angle as usize & FINETANGENTMASK],
                     wall.rw_distance,
                 );
 

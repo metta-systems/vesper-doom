@@ -126,8 +126,8 @@ pub const ANG270: u32 = 0xC000_0000;
 /// Renderer code indexes this directly with a fine-angle, e.g.
 /// `(rw_centerangle + xtoviewangle[x]) >> ANGLETOFINESHIFT` in
 /// `r_segs.c`. The table only covers the first half of the fine-angle
-/// space (`0..4096`); a full fine angle reads it through
-/// [`finetangent_vanilla`].
+/// space (`0..4096`); tangent repeats every half turn, so callers wrap
+/// their index into it.
 pub static finetangent: [i32; 4096] = [
     -170910304, -56965752, -34178904, -24413316, -18988036, -15535599, -13145455, -11392683,
     -10052327, -8994149, -8137527, -7429880, -6835455, -6329090, -5892567, -5512368, -5178251,
@@ -474,17 +474,6 @@ pub static finetangent: [i32; 4096] = [
     5892567, 6329090, 6835455, 7429880, 8137527, 8994149, 10052327, 11392683, 13145455, 15535599,
     18988036, 24413316, 34178904, 56965752, 170910304,
 ];
-
-/// `finetangent[index]` for a full fine angle (`0..FINEANGLES`), as vanilla
-/// reads it: past the table's half turn C reads on into [`finesine`], which
-/// follows [`finetangent`] in memory in `tables.c`, so a wall seen edge-on
-/// at the screen edge gets a sine sample instead of a tangent.
-pub fn finetangent_vanilla(index: usize) -> i32 {
-    finetangent
-        .get(index)
-        .copied()
-        .unwrap_or_else(|| finesine[index - finetangent.len()])
-}
 
 /// Precomputed sine table indexed by a fine-angle (Doom's
 /// `finesine[5*FINEANGLES/4]`).
