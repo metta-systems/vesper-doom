@@ -3149,11 +3149,11 @@ mod tests {
         }
     }
 
-    /// The vanilla fixture save, as `G_DoSaveGame` would have archived it.
+    /// The Wood fixture save, as `G_DoSaveGame` would have archived it.
     fn fixture_save() -> Vec<u8> {
         std::fs::read(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/saves/vanilla_109.dsg"
+            "/tests/fixtures/saves/wood_109.dsg"
         ))
         .unwrap()
     }

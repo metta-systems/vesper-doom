@@ -12,12 +12,32 @@
 //! serialized as array indices; player pointers use a 1-based index (0 means
 //! NULL). Thinker function slots stored in saves are raw addresses that are
 //! only tested against null on load; the thinker kind is re-established from
-//! the record's class (see [`saved_function_word`]). References between map
-//! objects (and a player's `mo` and `attacker`) are written where C writes
-//! its pointers, as truncated arena-slot addresses ([`saveg_write_mobj_word`]);
-//! they cannot be turned back into handles, so they load as `None`.
+//! the record's class (see [`saved_function_word`]).
 //!
-//! Notable differences from the C source:
+//! # Format difference from vanilla
+//!
+//! Room saves are not vanilla saves, and vanilla (doomgeneric) saves do not
+//! load in Room:
+//! - References to map objects (a map object's `target` and `tracer`, a
+//!   player's `mo` and `attacker`) are written in the 32-bit words where C
+//!   writes its pointers, but as save ordinals rather than addresses: the
+//!   1-based position of the referenced object among the map objects
+//!   [`P_ArchiveThinkers`] writes, in thinker-list order, or `0` for none
+//!   (see [`mobj_save_ordinals`]). A reference to an object that is not
+//!   saved (removed, or freed) is written as `0`. On load the ordinals are
+//!   resolved to the recreated objects once all of them are read (see
+//!   [`resolve_saved_references`]), so the references survive a save and
+//!   load; C writes addresses and loads them as dangling pointers.
+//! - The map objects' sector and blockmap links (`snext`, `sprev`, `bnext`,
+//!   `bprev`) are written as `0`; `P_SetThingPosition` rebuilds them on
+//!   load, as it does in C.
+//! - The header's version field holds [`savegame_version`] (`"wood 109"`
+//!   for v1.9) instead of vanilla's `"version 109"`, so the loader's version
+//!   check rejects a vanilla save rather than misreading its addresses as
+//!   ordinals. The field keeps its [`VERSIONSIZE`] bytes; the rest of the
+//!   byte layout is vanilla's.
+//!
+//! Other differences from the C source:
 //! - `saveg_write8` increments `savegamelength`; the C version does not.
 //! - `saveg_read16`/`saveg_write16` operate on `u16`/`u16` rather than C
 //!   `short`/`short`, avoiding sign-extension ambiguity.
@@ -30,7 +50,7 @@
 
 use {
     crate::i_error,
-    alloc::{format, string::String, vec::Vec},
+    alloc::{collections::BTreeMap, format, string::String, vec::Vec},
     core::ptr,
 };
 
@@ -153,6 +173,10 @@ pub struct SaveGameState {
     /// archiving/unarchiving to decide whether to accept the save.
     /// C origin: `savegame_error` in `p_saveg.c`.
     pub savegame_error: i32,
+    /// The `attacker` save ordinal of each player [`P_UnArchivePlayers`]
+    /// read (`None` for a slot it did not read), kept until
+    /// [`P_UnArchiveThinkers`] has recreated the map objects it refers to.
+    saved_attackers: [Option<u32>; MAXPLAYERS],
     /// Stream positions of the 32-bit words written as addresses (see
     /// [`saveg_write_address`]), recorded while a save is archived.
     address_words: Vec<usize>,
@@ -165,6 +189,7 @@ impl SaveGameState {
             save_stream: SaveStream::new(Vec::new()),
             savegamelength: 0,
             savegame_error: 0,
+            saved_attackers: [None; MAXPLAYERS],
             address_words: Vec::new(),
         }
     }
@@ -175,9 +200,8 @@ pub struct ArchivedSaveGame {
     /// The bytes of the save file.
     pub bytes: Vec<u8>,
     /// Offsets in `bytes` of the 32-bit words written as addresses, as C
-    /// writes its pointers: the thinker function slots, each map object's
-    /// `subsector` and `info`, and the map object references of map objects
-    /// and players. Their values change from run to run (address
+    /// writes its pointers: the thinker function slots and each map object's
+    /// `subsector` and `info`. Their values change from run to run (address
     /// space layout, build); the loader ignores them, except that it tests a
     /// function slot against `0`.
     pub address_words: Vec<usize>,
@@ -504,12 +528,61 @@ fn saved_mobjs(world: &World) -> impl Iterator<Item = MobjId> {
         .filter_map(|&thinker| saved_mobj(world, thinker))
 }
 
-/// Writes the 32-bit word C writes for a map object pointer: the object's
-/// address truncated to 32 bits, or `0` for null. As meaningless across
-/// sessions as C's; it is never followed, so a stale handle is written
-/// without a liveness check.
-fn saveg_write_mobj_word(world: &World, mobj: Option<MobjId>) {
-    saveg_write_address(mobj.map_or(0, |mobj| world.mobjs.address(mobj) as u32));
+/// The save ordinal of each map object [`P_ArchiveThinkers`] writes: its
+/// 1-based position among the saved map objects, in thinker-list order.
+fn mobj_save_ordinals(world: &World) -> BTreeMap<MobjId, u32> {
+    saved_mobjs(world).zip(1..).collect()
+}
+
+/// The 32-bit word written for a map object reference: the referenced
+/// object's save ordinal (see [`mobj_save_ordinals`]), or `0` for none.
+///
+/// A reference to an object that is not saved (removed and awaiting its
+/// free, or a stale handle to a freed one) is written as `0` too, so it
+/// loads as `None`.
+fn saved_mobj_ordinal(ordinals: &BTreeMap<MobjId, u32>, mobj: Option<MobjId>) -> u32 {
+    mobj.and_then(|mobj| ordinals.get(&mobj).copied())
+        .unwrap_or(0)
+}
+
+/// The map object recreated for save ordinal `ordinal`, given the objects
+/// in the order they were read; `None` for `0` or an ordinal past the end.
+fn mobj_for_saved_ordinal(loaded_mobjs: &[MobjId], ordinal: u32) -> Option<MobjId> {
+    let position = (ordinal as usize).checked_sub(1)?;
+    loaded_mobjs.get(position).copied()
+}
+
+/// The save ordinals a map object record refers to, resolved by
+/// [`resolve_saved_references`] once every map object is read.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct SavedMobjReferences {
+    /// Save ordinal of `target`.
+    target: u32,
+    /// Save ordinal of `tracer`.
+    tracer: u32,
+}
+
+/// Points the references read as save ordinals at the recreated objects:
+/// `target` and `tracer` of each object in `loaded_mobjs` (paired with the
+/// ordinals its record held) and the `attacker` of each player
+/// [`P_UnArchivePlayers`] read. An ordinal that names no recreated object
+/// gives `None`.
+fn resolve_saved_references(world: &mut World, loaded_mobjs: &[(MobjId, SavedMobjReferences)]) {
+    let recreated: Vec<MobjId> = loaded_mobjs.iter().map(|&(mobj, _)| mobj).collect();
+    let mobjs = &mut world.mobjs;
+    for &(mobj, references) in loaded_mobjs {
+        let mo = &mut mobjs[mobj];
+        mo.target = mobj_for_saved_ordinal(&recreated, references.target);
+        mo.tracer = mobj_for_saved_ordinal(&recreated, references.tracer);
+    }
+
+    let saved_attackers = core::mem::take(&mut SAVEG.borrow_mut().saved_attackers);
+    for (index, attacker) in saved_attackers.into_iter().enumerate() {
+        if let Some(ordinal) = attacker {
+            let attacker = mobj_for_saved_ordinal(&recreated, ordinal);
+            world.players[index].attacker = attacker;
+        }
+    }
 }
 
 //
@@ -522,10 +595,12 @@ fn saveg_write_mobj_word(world: &World, mobj: Option<MobjId>) {
 /// After reading:
 /// - The thinker's saved list links are dropped (see
 ///   [`saveg_read_thinker_t`]); the caller lists it with `P_AddThinker`.
-/// - `snext`, `sprev`, `bnext`, `bprev` are saved addresses; they are
-///   dropped and rebuilt by `P_SetThingPosition`.
-/// - `target` and `tracer` are saved addresses too; they load as `None`.
-/// - `subsector` is saved as an address too; it is skipped and left as
+/// - `snext`, `sprev`, `bnext`, `bprev` are dropped and rebuilt by
+///   `P_SetThingPosition`.
+/// - `target` and `tracer` are save ordinals; they load as `None` and are
+///   returned for [`resolve_saved_references`] to set once every map object
+///   is read.
+/// - `subsector` is saved as an address; it is skipped and left as
 ///   subsector 0 until `P_SetThingPosition` finds the real one.
 /// - `state` is resolved from a stream index via `saveg_read_state_ptr`.
 /// - `player` is a 1-based index; re-resolved and the back-reference
@@ -534,7 +609,7 @@ fn saveg_write_mobj_word(world: &World, mobj: Option<MobjId>) {
 ///   from `type` (C reads the address, then the caller overwrites it with
 ///   `&mobjinfo[type]`).
 /// C origin: `saveg_read_mobj_t`.
-fn saveg_read_mobj_t(world: &mut World, mobj_id: MobjId) {
+fn saveg_read_mobj_t(world: &mut World, mobj_id: MobjId) -> SavedMobjReferences {
     let mobjs = &mut world.mobjs;
     let mo = &mut mobjs[mobj_id];
 
@@ -546,7 +621,7 @@ fn saveg_read_mobj_t(world: &mut World, mobj_id: MobjId) {
     mo.y = saveg_read32() as i32;
     mo.z = saveg_read32() as i32;
 
-    // snext, sprev (saved addresses, rebuilt by `P_SetThingPosition`)
+    // snext, sprev (rebuilt by `P_SetThingPosition`)
     saveg_read32();
     saveg_read32();
     mo.snext = None;
@@ -557,7 +632,7 @@ fn saveg_read_mobj_t(world: &mut World, mobj_id: MobjId) {
     mo.sprite = saveg_read_enum() as i32;
     mo.frame = saveg_read32() as i32;
 
-    // bnext, bprev (saved addresses, rebuilt by `P_SetThingPosition`)
+    // bnext, bprev (rebuilt by `P_SetThingPosition`)
     saveg_read32();
     saveg_read32();
     mo.bnext = None;
@@ -604,10 +679,8 @@ fn saveg_read_mobj_t(world: &mut World, mobj_id: MobjId) {
     mo.movedir = saveg_read32() as i32;
     mo.movecount = saveg_read32() as i32;
 
-    // target: the saved word is a truncated address, which a handle cannot
-    // be rebuilt from, so the reference is dropped (C loads it as a dangling
-    // pointer).
-    saveg_read32();
+    // target (a save ordinal, resolved once every map object is read)
+    let target = saveg_read32();
     mo.target = None;
 
     // reactiontime, threshold
@@ -626,22 +699,24 @@ fn saveg_read_mobj_t(world: &mut World, mobj_id: MobjId) {
     // spawnpoint
     saveg_read_mapthing_t(&mut mo.spawnpoint);
 
-    // tracer: the saved word is a truncated address, which a handle cannot
-    // be rebuilt from, so the reference is dropped.
-    saveg_read32();
+    // tracer (a save ordinal, resolved once every map object is read)
+    let tracer = saveg_read32();
     mo.tracer = None;
+
+    SavedMobjReferences { target, tracer }
 }
 
 /// Writes a full `mobj_t` record to the save stream from `mobj`.
 ///
-/// References (snext, sprev, bnext, bprev, target, tracer, as
-/// [`saveg_write_mobj_word`]; subsector and info as addresses) are written as
-/// 32-bit addresses, as C writes its pointers; they are not portable across
-/// sessions and are dropped or reconstructed on load. `state` is written as
-/// an index into `states`. `player` is written as a 1-based player index
-/// (0 for NULL).
+/// `target` and `tracer` are written as save ordinals looked up in
+/// `ordinals` (see [`saved_mobj_ordinal`]). `snext`, `sprev`, `bnext` and
+/// `bprev` are written as `0`, as the loader rebuilds them. `subsector` and
+/// `info` are written as 32-bit addresses, as C writes its pointers; they are
+/// not portable across sessions and are reconstructed on load. `state` is
+/// written as an index into `states`. `player` is written as a 1-based player
+/// index (0 for NULL).
 /// C origin: `saveg_write_mobj_t`.
-fn saveg_write_mobj_t(world: &World, mobj: MobjId) {
+fn saveg_write_mobj_t(world: &World, mobj: MobjId, ordinals: &BTreeMap<MobjId, u32>) {
     let level = &world.level;
     let mo = &world.mobjs[mobj];
 
@@ -653,18 +728,18 @@ fn saveg_write_mobj_t(world: &World, mobj: MobjId) {
     saveg_write32(mo.y as u32);
     saveg_write32(mo.z as u32);
 
-    // snext, sprev
-    saveg_write_mobj_word(world, mo.snext);
-    saveg_write_mobj_word(world, mo.sprev);
+    // snext, sprev (rebuilt on load)
+    saveg_write32(0);
+    saveg_write32(0);
 
     // angle, sprite, frame
     saveg_write32(mo.angle);
     saveg_write_enum(mo.sprite as u32);
     saveg_write32(mo.frame as u32);
 
-    // bnext, bprev
-    saveg_write_mobj_word(world, mo.bnext);
-    saveg_write_mobj_word(world, mo.bprev);
+    // bnext, bprev (rebuilt on load)
+    saveg_write32(0);
+    saveg_write32(0);
 
     // subsector (C writes the pointer: the subsector record's address)
     let subsector_address = (&raw const level.subsectors[mo.subsector]).addr();
@@ -707,8 +782,8 @@ fn saveg_write_mobj_t(world: &World, mobj: MobjId) {
     saveg_write32(mo.movedir as u32);
     saveg_write32(mo.movecount as u32);
 
-    // target
-    saveg_write_mobj_word(world, mo.target);
+    // target (save ordinal)
+    saveg_write32(saved_mobj_ordinal(ordinals, mo.target));
 
     // reactiontime, threshold
     saveg_write32(mo.reactiontime as u32);
@@ -723,8 +798,8 @@ fn saveg_write_mobj_t(world: &World, mobj: MobjId) {
     // spawnpoint
     saveg_write_mapthing_t(&mo.spawnpoint);
 
-    // tracer
-    saveg_write_mobj_word(world, mo.tracer);
+    // tracer (save ordinal)
+    saveg_write32(saved_mobj_ordinal(ordinals, mo.tracer));
 }
 
 //
@@ -796,19 +871,20 @@ fn saveg_write_pspdef_t(s: &PspdefT) {
 /// Reads a full `player_t` record from the save stream into `s`.
 ///
 /// Fields are read in the same order as the C version. Notable points:
-/// - `mo` is a saved address; it loads as `None` and is set again by
+/// - `mo` is a save ordinal; it loads as `None` and is set again by
 ///   `P_UnArchiveThinkers` when the player's map object is read.
 /// - `playerstate` and enum fields (`readyweapon`, `pendingweapon`) are read
 ///   as 32-bit values.
 /// - Power timers, key cards, frag counts, weapon ownership, ammo, and max
 ///   ammo are each 32-bit entries.
-/// - `message` and `attacker` are saved addresses; they load as empty and
-///   `None`.
+/// - `message` is a saved address; it loads as empty.
+/// - `attacker` is a save ordinal; it loads as `None` and is returned for
+///   [`resolve_saved_references`] to set once every map object is read.
 /// - Each of `NUMPSPRITES` player-sprite slots is read via
 ///   `saveg_read_pspdef_t`.
 /// C origin: `saveg_read_player_t`.
-fn saveg_read_player_t(s: &mut PlayerT) {
-    // mo (a saved address; set when the player's map object is read)
+fn saveg_read_player_t(s: &mut PlayerT) -> u32 {
+    // mo (a save ordinal; set when the player's map object is read)
     saveg_read32();
     s.mo = None;
 
@@ -887,10 +963,8 @@ fn saveg_read_player_t(s: &mut PlayerT) {
     s.damagecount = saveg_read32() as i32;
     s.bonuscount = saveg_read32() as i32;
 
-    // attacker: the saved word is a truncated address, which a handle
-    // cannot be rebuilt from, so the reference is dropped (C loads it as a
-    // dangling pointer).
-    saveg_read32();
+    // attacker (a save ordinal, resolved once every map object is read)
+    let attacker = saveg_read32();
     s.attacker = None;
 
     // extralight, fixedcolormap, colormap
@@ -905,17 +979,18 @@ fn saveg_read_player_t(s: &mut PlayerT) {
 
     // didsecret
     s.didsecret = saveg_read32() as i32;
+
+    attacker
 }
 
 /// Writes a full `player_t` record to the save stream from `s`.
 ///
-/// References (`mo`, `attacker`, as [`saveg_write_mobj_word`]) are written
-/// as 32-bit addresses, as C writes its pointers; they are not valid across
-/// sessions and load as empty. The `message` slot is written as `0`. All
+/// `mo` and `attacker` are written as save ordinals looked up in `ordinals`
+/// (see [`saved_mobj_ordinal`]); the `message` slot is written as `0`. All
 /// other fields mirror `saveg_read_player_t` in order.
 /// C origin: `saveg_write_player_t`.
-fn saveg_write_player_t(world: &World, s: &PlayerT) {
-    saveg_write_mobj_word(world, s.mo);
+fn saveg_write_player_t(s: &PlayerT, ordinals: &BTreeMap<MobjId, u32>) {
+    saveg_write32(saved_mobj_ordinal(ordinals, s.mo));
     saveg_write_enum(s.playerstate as u32);
     saveg_write_ticcmd_t(&s.cmd);
     saveg_write32(s.viewz as u32);
@@ -956,7 +1031,7 @@ fn saveg_write_player_t(world: &World, s: &PlayerT) {
     saveg_write32(0); // message pointer slot
     saveg_write32(s.damagecount as u32);
     saveg_write32(s.bonuscount as u32);
-    saveg_write_mobj_word(world, s.attacker);
+    saveg_write32(saved_mobj_ordinal(ordinals, s.attacker));
     saveg_write32(s.extralight as u32);
     saveg_write32(s.fixedcolormap as u32);
     saveg_write32(s.colormap as u32);
@@ -1251,11 +1326,16 @@ pub fn P_SaveGameFile(slot: i32) -> String {
 }
 
 /// The header's version field for game version code `version_code` (see
-/// `G_VanillaVersionCode`): `"version N"`, NUL-padded to [`VERSIONSIZE`]
-/// bytes, as vanilla writes it. `N` keeps saves of different game versions
-/// apart.
+/// `G_VanillaVersionCode`): `"wood N"`, NUL-padded to [`VERSIONSIZE`] bytes.
+///
+/// Vanilla writes `"version N"`. Room's save format differs from vanilla's
+/// (map object references are save ordinals, see the module docs), so it
+/// carries its own string: the version check in [`P_ReadSaveGameHeader`]
+/// then rejects vanilla saves, and vanilla rejects Room's, instead of either
+/// misreading the other's references. `N` keeps saves of different game
+/// versions apart, as in vanilla.
 fn savegame_version(version_code: i32) -> [u8; VERSIONSIZE] {
-    let version_string = format!("version {version_code}");
+    let version_string = format!("wood {version_code}");
     let mut version = [0u8; VERSIONSIZE];
     // Keep at least one NUL, as vanilla's strcmp of the field expects.
     let length = version_string.len().min(VERSIONSIZE - 1);
@@ -1267,8 +1347,8 @@ fn savegame_version(version_code: i32) -> [u8; VERSIONSIZE] {
 ///
 /// The header layout (bytes written in order):
 /// 1. `description` string, NUL-padded to `SAVESTRINGSIZE` (24) bytes.
-/// 2. Version string [`savegame_version`] (`"version N"`), NUL-padded to
-///    `VERSIONSIZE` (16) bytes.
+/// 2. Version string [`savegame_version`] (`"wood N"`, vanilla writes
+///    `"version N"`), NUL-padded to `VERSIONSIZE` (16) bytes.
 /// 3. One byte each: `gameskill`, `gameepisode`, `gamemap`.
 /// 4. `MAXPLAYERS` bytes: `playeringame[i]` flags.
 /// 5. Three bytes: `leveltime` encoded big-endian as
@@ -1322,7 +1402,8 @@ pub fn P_WriteSaveGameHeader(world: &World, description: &[u8]) {
 ///
 /// Returns `1` (true) on success, `0` (false) if the version string is not
 /// [`savegame_version`] of `G_VanillaVersionCode()`: a save of another game
-/// version. On success, the game controller's `gameskill`, `gameepisode`, `gamemap`
+/// version, or a vanilla save (whose format Room no longer reads). On
+/// success, the game controller's `gameskill`, `gameepisode`, `gamemap`
 /// and `playeringame` (which `G_InitNew` then copies into the session) and
 /// the `leveltime` of `world` are updated from the stream.
 ///
@@ -1451,7 +1532,9 @@ use crate::engine::game::GAME;
 ///
 /// Iterates over `players[0..MAXPLAYERS]`; skips slots where
 /// `playeringame[i] == 0`. Each active player record is 4-byte aligned
-/// (`saveg_write_pad`) then written by `saveg_write_player_t`.
+/// (`saveg_write_pad`) then written by `saveg_write_player_t`, with its map
+/// object references as save ordinals in the current thinker list, the one
+/// `P_ArchiveThinkers` then writes.
 /// Called by `g_game.c` (`G_DoSaveGame`).
 ///
 /// `save_stream` must be the stream being written.
@@ -1459,12 +1542,13 @@ use crate::engine::game::GAME;
 /// all `MAXPLAYERS` slots. Must be called after `P_WriteSaveGameHeader` and
 /// before `P_WriteSaveGameEOF`.
 pub fn P_ArchivePlayers(world: &World) {
+    let ordinals = mobj_save_ordinals(world);
     for i in 0..MAXPLAYERS {
         if !world.session.in_game(i) {
             continue;
         }
         saveg_write_pad();
-        saveg_write_player_t(world, &world.players[i]);
+        saveg_write_player_t(&world.players[i], &ordinals);
     }
 }
 
@@ -1473,7 +1557,9 @@ pub fn P_ArchivePlayers(world: &World) {
 /// For each active player slot, aligns the stream (`saveg_read_pad`) then
 /// reads the player record. After reading, `mo`, `message`, and `attacker` are
 /// empty; `mo` is restored when `P_UnArchiveThinkers` reads the player's map
-/// object, `attacker` stays `None` (C keeps a dangling pointer).
+/// object, and `attacker` once it has recreated every map object (the save
+/// ordinal is kept in [`SaveGameState`] until then; C loads a dangling
+/// pointer).
 /// Called by `g_game.c` (`G_DoLoadGame`).
 ///
 /// `save_stream` must be positioned at the byte
@@ -1482,19 +1568,22 @@ pub fn P_ArchivePlayers(world: &World) {
 /// copies them in) so the active-slot bitmask is correct. After this call, `players[i].mo`, `.message`, and `.attacker` are
 /// empty until thinkers are unarchived.
 pub fn P_UnArchivePlayers(world: &mut World) {
+    let mut saved_attackers = [None; MAXPLAYERS];
     for i in 0..MAXPLAYERS {
         if !world.session.in_game(i) {
             continue;
         }
         saveg_read_pad();
         let player = &mut world.players[i];
-        saveg_read_player_t(player);
+        let attacker = saveg_read_player_t(player);
 
         // will be set when unarc thinker
         player.mo = None;
         player.message = PlayerMessage::NONE;
         player.attacker = None;
+        saved_attackers[i] = Some(attacker);
     }
+    SAVEG.borrow_mut().saved_attackers = saved_attackers;
 }
 
 // ---------------------------------------------------------------------------
@@ -1617,7 +1706,8 @@ const tc_mobj: u8 = 1;
 /// [`ThinkerKind::Mobj`], writes a `tc_mobj` byte, 4-byte alignment padding,
 /// then the full `mobj_t` record. Other thinkers are silently skipped (the C
 /// version also skips them without error). Terminates the list with a
-/// `tc_end` byte.
+/// `tc_end` byte. The `n`th record written is the map object with save
+/// ordinal `n` (see [`mobj_save_ordinals`]).
 ///
 /// Called by `g_game.c` (`G_DoSaveGame`), with `save_stream` being the
 /// stream written.
@@ -1627,10 +1717,11 @@ const tc_mobj: u8 = 1;
 /// If no level is loaded (each map object's subsector is written by
 /// address).
 pub fn P_ArchiveThinkers(world: &World) {
+    let ordinals = mobj_save_ordinals(world);
     for mobj in saved_mobjs(world) {
         saveg_write8(tc_mobj);
         saveg_write_pad();
-        saveg_write_mobj_t(world, mobj);
+        saveg_write_mobj_t(world, mobj, &ordinals);
     }
 
     // terminating marker
@@ -1647,9 +1738,12 @@ pub fn P_ArchiveThinkers(world: &World) {
 /// `Z_Free` and leaves the removed mobjs to the level's zone purge).
 ///
 /// Second pass: reads thinker-class bytes from the stream in a loop.
-/// - `tc_end`: returns immediately.
+/// - `tc_end`: resolves the references saved as save ordinals (the map
+///   objects' `target` and `tracer`, the players' `attacker`) to the
+///   recreated objects with [`resolve_saved_references`], and returns.
 /// - `tc_mobj`: puts a zeroed `mobj_t` in the mobj arena, reads its fields
-///   (`target` and `tracer` load as `None`), calls `P_SetThingPosition`,
+///   (`target` and `tracer` stay `None` until `tc_end`), calls
+///   `P_SetThingPosition`,
 ///   rebuilds `info` from `mobjinfo[type]`, recomputes `floorz`/`ceilingz`
 ///   from the subsector's sector, sets the thinker kind to
 ///   [`ThinkerKind::Mobj`], and registers it with `P_AddThinker`.
@@ -1674,15 +1768,20 @@ pub fn P_UnArchiveThinkers(world: &mut World) {
 
     P_InitThinkers(world);
 
-    // read saved thinkers
+    // read saved thinkers, the n-th map object read having save ordinal n
+    let mut loaded_mobjs = Vec::new();
     loop {
         let tclass = saveg_read8();
         match tclass {
-            x if x == tc_end => return,
+            x if x == tc_end => {
+                resolve_saved_references(world, &loaded_mobjs);
+                return;
+            }
             x if x == tc_mobj => {
                 saveg_read_pad();
                 let mobj_id = new_thinker::<mobj_t>(world);
-                saveg_read_mobj_t(world, mobj_id);
+                let references = saveg_read_mobj_t(world, mobj_id);
+                loaded_mobjs.push((mobj_id, references));
 
                 P_SetThingPosition(world, mobj_id);
 
@@ -1968,7 +2067,14 @@ pub fn P_UnArchiveSpecials(world: &mut World) {
 
 #[cfg(test)]
 mod tests {
-    use {super::*, std::sync::Mutex};
+    use {
+        super::*,
+        crate::engine::play::{
+            info::{MF_NOBLOCKMAP, MF_NOSECTOR},
+            tick::P_RemoveThinker,
+        },
+        std::sync::Mutex,
+    };
 
     static LOCK: Mutex<()> = Mutex::new(());
 
@@ -2172,36 +2278,237 @@ mod tests {
         // The thinker (prev+next+fn) is the first 12 bytes.
         // saveg_read_mobj_t reads many fields — pad to 256 zeros.
         let mut data = [0u8; 256];
-        // Non-zero saved addresses in snext, sprev, bnext, bprev, target and
-        // tracer (byte offsets in the record); the function slot stays zero.
+        // Non-zero words in snext, sprev, bnext, bprev, target and tracer
+        // (byte offsets in the record); the function slot stays zero.
         for offset in [24, 28, 44, 48, 120, 150] {
             data[offset..offset + 4].copy_from_slice(&0x1234_5678u32.to_le_bytes());
         }
         let mut world = World::new();
         let mobj = new_thinker::<mobj_t>(&mut world);
         world.mobjs[mobj].thinker.kind = ThinkerKind::Mobj;
+        let mut references = None;
         with_mem_stream(&mut data, || {
-            saveg_read_mobj_t(&mut world, mobj);
+            references = Some(saveg_read_mobj_t(&mut world, mobj));
         });
         let mo = &world.mobjs[mobj];
         assert_eq!(mo.thinker.kind, ThinkerKind::None);
-        // Saved addresses cannot become handles: the references load empty.
+        // The links load empty; target and tracer come back as save
+        // ordinals for `resolve_saved_references`.
+        assert_eq!(
+            references,
+            Some(SavedMobjReferences {
+                target: 0x1234_5678,
+                tracer: 0x1234_5678,
+            })
+        );
         assert_eq!(mo.target, None);
         assert_eq!(mo.tracer, None);
         assert_eq!(mo.snext, None);
         assert_eq!(mo.bprev, None);
     }
 
-    /// A real save file in `tests/fixtures/saves`: the vanilla one
-    /// (`"version 109"`) passes the version check.
+    /// A listed map object with `health` as its tag, for telling the
+    /// recreated objects apart.
+    fn add_mobj(world: &mut World, health: i32) -> MobjId {
+        let mobj = new_thinker::<mobj_t>(world);
+        let mo = &mut world.mobjs[mobj];
+        mo.health = health;
+        // Kept out of the sector and blockmap lists, which the test level
+        // does not have.
+        mo.flags = MF_NOSECTOR | MF_NOBLOCKMAP;
+        mo.thinker.kind = ThinkerKind::Mobj;
+        P_AddThinker(world, ThinkerId::Mobj(mobj));
+        mobj
+    }
+
+    /// The listed map object tagged with `health` (see [`add_mobj`]).
+    fn mobj_with_health(world: &World, health: i32) -> MobjId {
+        world
+            .thinkers
+            .list
+            .iter()
+            .find_map(|&thinker| match thinker {
+                ThinkerId::Mobj(mobj) if world.mobjs[mobj].health == health => Some(mobj),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no map object with health {health}"))
+    }
+
+    /// Save ordinals number the saved map objects from 1 in list order and
+    /// skip removed ones; references to unsaved objects write 0, and
+    /// ordinals that name no loaded object resolve to `None`.
     #[test]
-    fn fixture_save_is_checked_by_its_version() {
+    fn save_ordinals_follow_the_thinker_list() {
+        let mut world = World::new();
+        let first = add_mobj(&mut world, 1);
+        let removed = add_mobj(&mut world, 2);
+        let second = add_mobj(&mut world, 3);
+        P_RemoveThinker(&mut world.mobjs[removed].thinker);
+        let unlisted = new_thinker::<mobj_t>(&mut world);
+
+        let ordinals = mobj_save_ordinals(&world);
+        assert_eq!(saved_mobj_ordinal(&ordinals, Some(first)), 1);
+        assert_eq!(saved_mobj_ordinal(&ordinals, Some(second)), 2);
+        assert_eq!(saved_mobj_ordinal(&ordinals, Some(removed)), 0);
+        assert_eq!(saved_mobj_ordinal(&ordinals, Some(unlisted)), 0);
+        assert_eq!(saved_mobj_ordinal(&ordinals, None), 0);
+
+        let loaded_mobjs = [second, first];
+        assert_eq!(mobj_for_saved_ordinal(&loaded_mobjs, 0), None);
+        assert_eq!(mobj_for_saved_ordinal(&loaded_mobjs, 1), Some(second));
+        assert_eq!(mobj_for_saved_ordinal(&loaded_mobjs, 2), Some(first));
+        assert_eq!(mobj_for_saved_ordinal(&loaded_mobjs, 3), None);
+        assert_eq!(mobj_for_saved_ordinal(&loaded_mobjs, u32::MAX), None);
+    }
+
+    /// Map object references survive a save and load: `target`, `tracer`
+    /// and a player's `attacker` point at the recreated objects, including
+    /// a forward reference and a self-reference; references to a removed
+    /// object and to one not in the thinker list load as `None`.
+    #[test]
+    fn mobj_references_survive_save_and_load() {
+        use crate::engine::{
+            map::{sector_t, subsector_t},
+            play::setup::LevelState,
+        };
+
         let _g = LOCK.lock().unwrap();
-        assert_eq!(&savegame_version(109), b"version 109\0\0\0\0\0");
+
+        // One sector, one subsector and no nodes: every point is in it.
+        let mut world = World::new();
+        world.level = LevelState {
+            numsectors: 1,
+            sectors: vec![sector_t::ZERO],
+            subsectors: vec![subsector_t {
+                sector: SectorId::new(0),
+                numlines: 0,
+                firstline: 0,
+            }],
+            ..LevelState::new()
+        };
+        let player = PlayerId::new(0);
+
+        let first = add_mobj(&mut world, 1);
+        let second = add_mobj(&mut world, 2);
+        let removed = add_mobj(&mut world, 3);
+        let third = add_mobj(&mut world, 4);
+        let unlisted = new_thinker::<mobj_t>(&mut world);
+        {
+            let mobjs = &mut world.mobjs;
+            P_RemoveThinker(&mut mobjs[removed].thinker);
+            mobjs[first].target = Some(third);
+            mobjs[first].tracer = Some(first);
+            mobjs[first].player = Some(player);
+            mobjs[second].target = Some(removed);
+            mobjs[second].tracer = Some(unlisted);
+            mobjs[third].target = Some(first);
+        }
+        world.session.playeringame = [1, 0, 0, 0];
+        world.players[player].mo = Some(first);
+        world.players[player].attacker = Some(third);
+
+        // SAFETY: the zeroed player is a valid empty player record, and the
+        // unarchived thinkers belong to the test level.
+        with_mem_stream(&mut [], || unsafe {
+            P_ArchivePlayers(&world);
+            P_ArchiveThinkers(&world);
+
+            world.players[player] = std::mem::zeroed();
+            P_InitThinkers(&mut world);
+            SAVEG.borrow_mut().save_stream.set_position(0);
+
+            P_UnArchivePlayers(&mut world);
+            P_UnArchiveThinkers(&mut world);
+            assert_eq!(SAVEG.borrow().savegame_error, 0);
+        });
+
+        let healths: Vec<i32> = world
+            .thinkers
+            .list
+            .iter()
+            .map(|&thinker| match thinker {
+                ThinkerId::Mobj(mobj) => world.mobjs[mobj].health,
+                _ => panic!("{thinker:?} is not a map object"),
+            })
+            .collect();
+        assert_eq!(
+            healths,
+            [1, 2, 4],
+            "saved in list order, removed one left out"
+        );
+        let (first, second, third) = (
+            mobj_with_health(&world, 1),
+            mobj_with_health(&world, 2),
+            mobj_with_health(&world, 4),
+        );
+        {
+            let mobjs = &world.mobjs;
+            assert_eq!(mobjs[first].target, Some(third));
+            assert_eq!(mobjs[first].tracer, Some(first));
+            assert_eq!(
+                mobjs[second].target, None,
+                "the removed object is not saved"
+            );
+            assert_eq!(
+                mobjs[second].tracer, None,
+                "the unlisted object is not saved"
+            );
+            assert_eq!(mobjs[third].target, Some(first));
+            assert_eq!(mobjs[third].tracer, None);
+            assert_eq!(mobjs[first].player, Some(player));
+            assert_eq!(mobjs[second].player, None);
+        }
+        assert_eq!(world.players[player].mo, Some(first));
+        assert_eq!(world.players[player].attacker, Some(third));
+        assert_eq!(SAVEG.borrow().saved_attackers, [None; MAXPLAYERS]);
+    }
+
+    /// A save-game header with `version` in its version field.
+    fn header_with_version(version: &[u8]) -> Vec<u8> {
+        let mut header = vec![0u8; SAVESTRINGSIZE + VERSIONSIZE + 3 + MAXPLAYERS + 3];
+        header[SAVESTRINGSIZE..][..version.len()].copy_from_slice(version);
+        header
+    }
+
+    /// Room's version string differs from vanilla's: a vanilla header is
+    /// rejected, Room's own is accepted.
+    #[test]
+    fn header_with_vanilla_version_is_rejected() {
+        let _g = LOCK.lock().unwrap();
+        assert_eq!(&savegame_version(109), b"wood 109\0\0\0\0\0\0\0\0");
+
+        let mut world = World::new();
+        let mut vanilla = header_with_version(b"version 109");
+        with_mem_stream(&mut vanilla, || {
+            assert_eq!(read_save_game_header(&mut world, 109), 0);
+        });
+
+        let mut other_game_version = header_with_version(&savegame_version(106));
+        with_mem_stream(&mut other_game_version, || {
+            assert_eq!(read_save_game_header(&mut world, 109), 0);
+        });
+
+        let saved_playeringame = GAME.borrow().playeringame;
+        let mut room = header_with_version(&savegame_version(109));
+        with_mem_stream(&mut room, || {
+            assert_eq!(read_save_game_header(&mut world, 109), 1);
+        });
+        GAME.borrow_mut().playeringame = saved_playeringame;
+    }
+
+    /// Real save files in `tests/fixtures/saves`: the vanilla one
+    /// (`"version 109"`) is rejected by the version check, the Wood one
+    /// (`"wood 109"`) is accepted.
+    #[test]
+    fn fixture_saves_are_checked_by_their_version() {
+        let _g = LOCK.lock().unwrap();
         let saved_playeringame = GAME.borrow().playeringame;
         let directory =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/saves");
-        for (file, version, accepted) in [("vanilla_109.dsg", &savegame_version(109)[..], 1)] {
+        for (file, version, accepted) in [
+            ("vanilla_109.dsg", &b"version 109\0\0\0\0\0"[..], 0),
+            ("wood_109.dsg", &savegame_version(109)[..], 1),
+        ] {
             let path = directory.join(file);
             let mut contents =
                 std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
