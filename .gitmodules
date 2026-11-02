@@ -1,0 +1,3 @@
+[submodule "room/soundfonts/SC55Soundfont-1.2b"]
+	path = room/soundfonts/SC55Soundfont-1.2b
+	url = https://github.com/GuihongWang/SC55Soundfont
