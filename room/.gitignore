@@ -1,0 +1,6 @@
+/target/
+.gitnexus
+*.log
+*.json
+session-*.md
+*.bak

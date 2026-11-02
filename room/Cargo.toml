@@ -1,0 +1,35 @@
+[workspace]
+
+[package]
+name = "room"
+version = "0.1.0"
+edition = "2024"
+description = "A Rust implementation of Doom Generic"
+repository = "https://github.com/sunsided/room"
+license = "GPL-2.0"
+authors = ["Markus Mayer <widemeadows@gmail.com>"]
+readme = "README.md"
+
+[lib]
+name = "room"
+path = "src/lib.rs"
+
+[features]
+dhat-heap = ["dep:dhat"]
+rangecheck = []
+
+# The engine library is `no_std` + `alloc` and uses only these.
+[dependencies]
+# Zero-copy views of the little-endian WAD on-disk records.
+zerocopy = { version = "0.8", features = ["derive"] }
+
+# Logging facade.
+log = "0.4"
+
+# Optional heap profiler (use with --features dhat-heap).
+dhat = { version = "0.3", optional = true }
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = 's'
