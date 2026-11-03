@@ -253,6 +253,57 @@ mod tests {
         seahash::hash(&bytes)
     }
 
+    /// The start hash of the IWAD's song `name` at `volume`, as Vesper's MIDI
+    /// synthesiser component hashes it: FNV-1a over the little-endian frames
+    /// of its first 64 periods of 512 frames, and how many were not silent.
+    fn start_hash(name: &str, looping: bool, volume: u8) -> (u64, u32) {
+        const PERIOD_FRAMES: usize = 512;
+        let mut sequencer =
+            Sequencer::new(Synth::new(Bank::new(&data().trimmed).unwrap(), OUTPUT_RATE));
+        sequencer.play(Song::parse(song(name)).unwrap(), looping);
+        sequencer.set_volume(volume);
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        let mut audible = 0;
+        let mut period = vec![0_i16; 2 * PERIOD_FRAMES];
+        for _ in 0..64 {
+            sequencer.render(&mut period);
+            for byte in period.iter().flat_map(|sample| sample.to_le_bytes()) {
+                hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+            }
+            audible += u32::from(period.iter().any(|&sample| sample != 0));
+        }
+        (hash, audible)
+    }
+
+    /// The start hashes of the first two songs of Vesper's `just _test-wood`,
+    /// as the MIDI synthesiser logs them there ("first 64 periods hash"): the
+    /// title's `D_INTROA` once, then the first demo's level song (`D_E1M5`)
+    /// looping, both at the volume the engine sets, 64. `just _test-wood`
+    /// checks its log against the same values (`wood_music_hashes` in
+    /// Vesper's Justfile); change both together, and only for an intended
+    /// change of the output.
+    #[test]
+    fn start_hashes_of_the_first_songs() {
+        // The QEMU log names the songs by size: 878 and 13 101 bytes.
+        assert_eq!(song("D_INTROA").len(), 878);
+        assert_eq!(song("D_E1M5").len(), 13_101);
+        let hashes: Vec<(&str, u64, u32)> = [("D_INTROA", false), ("D_E1M5", true)]
+            .into_iter()
+            .map(|(name, looping)| {
+                let (hash, audible) = start_hash(name, looping, 64);
+                println!("{name} looping {looping} volume 64: {hash:#018x}, {audible} audible");
+                (name, hash, audible)
+            })
+            .collect();
+        assert_eq!(
+            hashes,
+            [
+                ("D_INTROA", 0x40f1_6e7e_ae7a_5f45, 64),
+                ("D_E1M5", 0x4f0a_9ddf_3a4a_14be, 64)
+            ]
+        );
+    }
+
     /// Golden hashes of the first 10 s of two songs at the output rate,
     /// with the trimmed bank: any change to the synthesiser's output shows
     /// here (update the values only for an intended change).
