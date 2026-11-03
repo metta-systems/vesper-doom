@@ -1,7 +1,7 @@
 [package]
-name = "sf2-trim"
+name = "wad-music"
 
-description = "Host tool: trims a SoundFont to the programs and percussion notes an IWAD's music plays, for Wood's music on Vesper (audio decision D9.4)."
+description = "Host tool: exports an IWAD's music as Standard MIDI Files, converted with Room's mus2midi as the game converts it, for trimming Wood's SoundFont (Vesper's sf2-trim)."
 
 authors = { workspace = true }
 categories = { workspace = true }
