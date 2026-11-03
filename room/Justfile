@@ -25,6 +25,14 @@ lint-fix:
 test:
     RUST_BACKTRACE=full RUST_LOG=info cargo test
 
+# Play the IWAD's music with vesper-synth (Vesper's userspace/synth, so this checkout must sit at Vesper's userspace/wood): what the trim keeps, golden hashes and loudness against rustysynth
+test-music:
+    cargo test --features vesper-synth --test doom_music
+
+# Time vesper-synth in release mode: every shareware song for 60 s in 512-frame periods, ns per frame and per voice-frame (Vesper's doc/agentic/audio-profiling.md)
+profile-music:
+    cargo test --release --features vesper-synth --test doom_music -- --ignored --nocapture --test-threads=1 profile_render
+
 # Check the workspace
 check:
     cargo check

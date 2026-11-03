@@ -68,6 +68,16 @@ vesper-synth = { path = "../../synth", optional = true }
 # Simple logger backed by stderr.
 env_logger = "0.11"
 
+[dev-dependencies]
+# Golden hashes of vesper-synth's renders in the music tests.
+seahash = "4.1"
+
+# The IWAD's music through vesper-synth (Vesper's `userspace/synth`, beside this
+# checkout): `just test-music`.
+[[test]]
+name = "doom_music"
+required-features = ["vesper-synth"]
+
 [lints.rust]
 # Vesper's custom target sets `target_os = "vesper"` (src/platform/mod.rs).
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("vesper"))'] }
