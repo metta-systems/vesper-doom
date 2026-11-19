@@ -37,6 +37,9 @@
 //! - `clippy::needless_range_loop`, `clippy::explicit_counter_loop` - direct
 //!   index loops are kept where the originals were so the diff with C stays
 //!   minimal.
+//! - `uncommon_codepoints` - zerocopy's `KnownLayout` derive generates
+//!   identifiers containing 'ẕ'; the lint is crate-wide, so it is expected
+//!   at the root.
 //!
 //! `unsafe_op_in_unsafe_fn` (on by default in edition 2024) is enforced
 //! crate-wide: an `unsafe fn` wraps its unsafe operations in `unsafe {}`
@@ -59,6 +62,12 @@
 #![allow(unpredictable_function_pointer_comparisons)]
 // C-style indexed loops are kept where the original had them.
 #![allow(clippy::needless_range_loop, clippy::explicit_counter_loop)]
+// The lint looks at every identifier in the crate at once, so it can only be
+// expected here, at the crate root.
+#![expect(
+    uncommon_codepoints,
+    reason = "zerocopy's KnownLayout derive (the WAD record formats) generates identifiers containing 'ẕ'"
+)]
 
 extern crate alloc;
 
