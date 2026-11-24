@@ -44,10 +44,24 @@ mod tests {
             sync::{Arc, OnceLock},
         },
         vesper_synth::{
-            Bank, OUTPUT_RATE, Rate, Sequencer, Song, Synth,
+            Bank, Rate, Sequencer, Song, Synth,
             sf2::SoundFont,
             trim::{Usage, trim},
         },
+    };
+
+    /// The Raspberry Pi 3's audio rate, 100 MHz over 2268 (44 091.71 Hz): the
+    /// rate `just _test-wood` renders at in QEMU's raspi3b.
+    const PI3_RATE: Rate = Rate {
+        numerator: 100_000_000,
+        denominator: 2268,
+    };
+
+    /// The Raspberry Pi 4's audio rate, its 54 MHz oscillator over 1225
+    /// (44 081.63 Hz), as `audio_v1.rate` reports it there.
+    const PI4_RATE: Rate = Rate {
+        numerator: 54_000_000,
+        denominator: 1225,
     };
 
     struct Data {
@@ -253,13 +267,14 @@ mod tests {
         seahash::hash(&bytes)
     }
 
-    /// The start hash of the IWAD's song `name` at `volume`, as Vesper's MIDI
-    /// synthesiser component hashes it: FNV-1a over the little-endian frames
-    /// of its first 64 periods of 512 frames, and how many were not silent.
-    fn start_hash(name: &str, looping: bool, volume: u8) -> (u64, u32) {
+    /// The start hash of the IWAD's song `name` at `volume` and `rate`, as
+    /// Vesper's MIDI synthesiser component hashes it: FNV-1a over the
+    /// little-endian frames of its first 64 periods of 512 frames, and how
+    /// many were not silent.
+    fn start_hash(name: &str, looping: bool, volume: u8, rate: Rate) -> (u64, u32) {
         const PERIOD_FRAMES: usize = 512;
         let mut sequencer =
-            Sequencer::new(Synth::new(Bank::new(&data().trimmed).unwrap(), OUTPUT_RATE));
+            Sequencer::new(Synth::new(Bank::new(&data().trimmed).unwrap(), rate));
         sequencer.play(Song::parse(song(name)).unwrap(), looping);
         sequencer.set_volume(volume);
         let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
@@ -278,48 +293,82 @@ mod tests {
     /// The start hashes of the first two songs of Vesper's `just _test-wood`,
     /// as the MIDI synthesiser logs them there ("first 64 periods hash"): the
     /// title's `D_INTROA` once, then the first demo's level song (`D_E1M5`)
-    /// looping, both at the volume the engine sets, 64. `just _test-wood`
-    /// checks its log against the same values (`wood_music_hashes` in
-    /// Vesper's Justfile); change both together, and only for an intended
-    /// change of the output.
+    /// looping, both at the volume the engine sets, 64. At the Pi 3 rate,
+    /// `just _test-wood` checks its log against the same values
+    /// (`wood_music_hashes` in Vesper's Justfile); change both together, and
+    /// only for an intended change of the output. The Pi 4 values are for a
+    /// board's log.
     #[test]
     fn start_hashes_of_the_first_songs() {
         // The QEMU log names the songs by size: 878 and 13 101 bytes.
         assert_eq!(song("D_INTROA").len(), 878);
         assert_eq!(song("D_E1M5").len(), 13_101);
-        let hashes: Vec<(&str, u64, u32)> = [("D_INTROA", false), ("D_E1M5", true)]
-            .into_iter()
-            .map(|(name, looping)| {
-                let (hash, audible) = start_hash(name, looping, 64);
-                println!("{name} looping {looping} volume 64: {hash:#018x}, {audible} audible");
-                (name, hash, audible)
-            })
-            .collect();
-        assert_eq!(
-            hashes,
-            [
-                ("D_INTROA", 0x40f1_6e7e_ae7a_5f45, 64),
-                ("D_E1M5", 0x4f0a_9ddf_3a4a_14be, 64)
-            ]
-        );
+        for (rate, expected) in [
+            (
+                PI3_RATE,
+                [
+                    ("D_INTROA", 0x40f1_6e7e_ae7a_5f45, 64),
+                    ("D_E1M5", 0x4f0a_9ddf_3a4a_14be, 64),
+                ],
+            ),
+            (
+                PI4_RATE,
+                [
+                    ("D_INTROA", 0x3496_7a61_2f93_fbfc, 64),
+                    ("D_E1M5", 0xfef4_b67e_c709_f3bb, 64),
+                ],
+            ),
+        ] {
+            let hashes: Vec<(&str, u64, u32)> = [("D_INTROA", false), ("D_E1M5", true)]
+                .into_iter()
+                .map(|(name, looping)| {
+                    let (hash, audible) = start_hash(name, looping, 64, rate);
+                    println!(
+                        "{rate:?} {name} looping {looping} volume 64: {hash:#018x}, {audible} audible"
+                    );
+                    (name, hash, audible)
+                })
+                .collect();
+            assert_eq!(hashes, expected, "{rate:?}");
+        }
     }
 
-    /// Golden hashes of the first 10 s of two songs at the output rate,
-    /// with the trimmed bank: any change to the synthesiser's output shows
-    /// here (update the values only for an intended change).
+    /// Golden hashes of the first 10 s of two songs at the Pi 3 and the Pi 4
+    /// rates, with the trimmed bank: any change to the synthesiser's output
+    /// shows here (update the values only for an intended change).
     #[test]
     fn golden_renders() {
-        let golden = [
-            // Recorded 2026-10-28, with the block grid kept from the reset.
-            ("D_E1M1", 0xcdda_6c33_f05c_3732_u64, 853),
-            // Seven seconds long: the loop restarts within the ten.
-            ("D_INTRO", 0x7406_7a95_8e5d_d608_u64, 862),
-        ];
+        for (rate, frames, golden) in [
+            (
+                PI3_RATE,
+                440_917,
+                [
+                    // Recorded 2026-10-28, with the block grid kept from the reset.
+                    ("D_E1M1", 0xcdda_6c33_f05c_3732_u64, 853),
+                    // Seven seconds long: the loop restarts within the ten.
+                    ("D_INTRO", 0x7406_7a95_8e5d_d608_u64, 862),
+                ],
+            ),
+            (
+                PI4_RATE,
+                440_816,
+                [
+                    // Recorded 2026-11-24, the same synthesiser at 54 MHz / 1225.
+                    ("D_E1M1", 0x3cfc_e3de_cea8_43e0_u64, 852),
+                    ("D_INTRO", 0xa3db_5a39_9dac_d50e_u64, 861),
+                ],
+            ),
+        ] {
+            golden_renders_at(rate, frames, golden);
+        }
+    }
+
+    fn golden_renders_at(rate: Rate, frames: usize, golden: [(&str, u64, usize); 2]) {
         let rendered: Vec<(&str, u64, usize)> = golden
             .iter()
             .map(|&(name, _, _)| {
-                let out = render(song(name), OUTPUT_RATE, 10);
-                assert_eq!(out.len(), 440_917 * 2);
+                let out = render(song(name), rate, 10);
+                assert_eq!(out.len(), frames * 2);
                 let audible = out
                     .chunks(1024)
                     .filter(|period| period.iter().any(|&sample| sample != 0))
@@ -334,9 +383,9 @@ mod tests {
             })
             .collect();
         for (name, hash, _) in &rendered {
-            println!("{name}: {hash:#018x}");
+            println!("{rate:?} {name}: {hash:#018x}");
         }
-        assert_eq!(rendered, golden);
+        assert_eq!(rendered, golden, "{rate:?}");
     }
 
     /// The voices read an aligned bank's points as `i16` in runs, and a bank
@@ -352,8 +401,8 @@ mod tests {
         let unaligned = &shifted[offset..offset + trimmed.len()];
         assert!(SoundFont::parse(unaligned).unwrap().points.is_none());
         for name in ["D_E1M1", "D_INTRO"] {
-            let fast = render_with(trimmed, song(name), OUTPUT_RATE, 4);
-            let slow = render_with(unaligned, song(name), OUTPUT_RATE, 4);
+            let fast = render_with(trimmed, song(name), PI3_RATE, 4);
+            let slow = render_with(unaligned, song(name), PI3_RATE, 4);
             assert!(fast == slow, "{name}: the fast path differs");
         }
     }
@@ -373,7 +422,7 @@ mod tests {
         const SECONDS: u64 = 60;
         let bank = Bank::new(&data().trimmed).unwrap();
         let frames =
-            u64::from(OUTPUT_RATE.numerator) * SECONDS / u64::from(OUTPUT_RATE.denominator);
+            u64::from(PI3_RATE.numerator) * SECONDS / u64::from(PI3_RATE.denominator);
         let periods = usize::try_from(frames).unwrap() / PERIOD_FRAMES;
         let mut period_buffer = vec![0_i16; PERIOD_FRAMES * 2];
         let mut all_voice_frames = 0_u64;
@@ -382,7 +431,7 @@ mod tests {
             "song      periods  ns/frame  ns/voice-frame  mean voices  max voices  worst period us"
         );
         for (name, midi) in &data().songs {
-            let mut sequencer = Sequencer::new(Synth::new(bank.clone(), OUTPUT_RATE));
+            let mut sequencer = Sequencer::new(Synth::new(bank.clone(), PI3_RATE));
             sequencer.play(Song::parse(midi).unwrap(), true);
             let mut voice_frames = 0_u64;
             let mut max_voices = 0;

@@ -134,26 +134,28 @@ fn log_clocks(init: &DriverInit) {
 
 impl Music {
     /// Take the synthesiser, if the image has one; why not otherwise.
-    pub fn open(init: &DriverInit, audio_millihertz: u32) -> Result<Self, &'static str> {
+    /// It renders at the audio output's exact rate `(numerator, denominator)`
+    /// Hz.
+    pub fn open(init: &DriverInit, audio_rate: (u32, u32)) -> Result<Self, &'static str> {
         log_clocks(init);
         let client = Client::new(Bindings::from_imports(init.imports()));
-        let rate = client.rate().map_err(|error| match error {
-            Error::NotGranted => "no MIDI synthesiser in the image",
-            _ => "the MIDI synthesiser did not answer",
-        })?;
-        if rate != audio_millihertz {
-            return Err("the MIDI synthesiser renders at another rate");
-        }
+        let (numerator, denominator) = audio_rate;
         let area = client
             .channel()
             .ok_or("no io-channel to the MIDI synthesiser")?;
         if area.event == 0 || area.data.len != CHANNEL_PAGES * PAGE_BYTES {
             return Err("the io-channel to the MIDI synthesiser is not as declared");
         }
-        client.open().map_err(|error| match error {
-            Error::Exception(Exception::Busy) => "the MIDI synthesiser is busy or has no bank",
-            _ => "opening the MIDI synthesiser failed",
-        })?;
+        client
+            .open(numerator, denominator)
+            .map_err(|error| match error {
+                Error::NotGranted => "no MIDI synthesiser in the image",
+                Error::Exception(Exception::Busy) => "the MIDI synthesiser is busy or has no bank",
+                Error::Exception(Exception::UnsupportedRate) => {
+                    "the MIDI synthesiser does not render at the audio output's rate"
+                }
+                _ => "opening the MIDI synthesiser failed",
+            })?;
         // SAFETY: Kickstart mapped the channel's control page read/write for
         // good, shared with the synthesiser only.
         let channel = unsafe { channel_at(area.control) };
@@ -161,7 +163,13 @@ impl Music {
             NoEvent,
             EventCountKey::from_key(RawKey::from_wire(area.event)),
         );
-        log::info!("music: the MIDI synthesiser plays at {rate} mHz");
+        // The synthesiser accepted the rate, so the denominator is nonzero.
+        let millihertz = u64::from(numerator) * 1000 / u64::from(denominator.max(1));
+        log::info!(
+            "music: the MIDI synthesiser plays at {numerator}/{denominator} ({}.{:03}) Hz",
+            millihertz / 1000,
+            millihertz % 1000
+        );
         Ok(Self {
             client,
             submit,

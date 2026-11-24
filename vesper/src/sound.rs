@@ -124,7 +124,7 @@ fn playback(init_va: u64) -> ! {
         let client = Client::new(Bindings::from_imports(init.imports()));
         // The music first, so that the first buffers carry it.
         match Output::new(&client).and_then(|mut output| {
-            output.music = Music::open(init, output.rate_millihertz)
+            output.music = Music::open(init, output.rate)
                 .inspect_err(|reason| log::warn!("music: {reason}; music stays silent"))
                 .ok();
             output.start(&client).map(|()| output)
@@ -198,6 +198,8 @@ struct Output {
     completions: Completions<'static>,
     pages: DataPages,
     mixer: Mixer<'static>,
+    /// The output's rate in Hz, exact: `(numerator, denominator)`
+    rate: (u32, u32),
     /// The output's rate in millihertz
     rate_millihertz: u32,
     /// The MIDI synthesiser, when the image has one
@@ -221,10 +223,15 @@ impl Output {
     /// once the first buffers are queued, [`start`](Self::start)); why not,
     /// if it cannot be.
     fn new(client: &Client) -> Result<Self, &'static str> {
-        let rate_millihertz = client.rate().map_err(|error| match error {
+        let rate = client.rate().map_err(|error| match error {
             Error::NotGranted => "no audio driver in the image",
             _ => "the audio driver did not answer",
         })?;
+        let (numerator, denominator) = rate;
+        let rate_millihertz = (u64::from(numerator) * 1000)
+            .checked_div(u64::from(denominator))
+            .and_then(|millihertz| u32::try_from(millihertz).ok())
+            .ok_or("the audio driver reports no usable rate")?;
         let area = client
             .channel()
             .ok_or("no io-channel to the audio driver")?;
@@ -245,6 +252,7 @@ impl Output {
                 base: area.data.base,
             },
             mixer: Mixer::new(rate_millihertz),
+            rate,
             rate_millihertz,
             music: None,
             mixed: 0,
