@@ -7,14 +7,21 @@
 //! engine writes each frame into the surface with ordinary stores, in the
 //! display's pixel order and opaque ([`Window::pixel`]), and Wood commits
 //! it whole; the compositor deals with its write-combining mapping of the
-//! surface when it composes the window.
+//! surface when it composes the window. Dragging the window with Alt held
+//! moves it ([`Window::follow_drag`], `compositor_core::drag`).
 
 use {
     compositor_client::compositor_v1::{
         Client as CompositorClient, Error as CompositorError, PixelOrder,
     },
-    core::sync::atomic::{Ordering, fence},
-    libcompositor_core::surface::{FRAME_BYTES, frames, pitch_bytes},
+    core::{
+        cell::Cell,
+        sync::atomic::{Ordering, fence},
+    },
+    libcompositor_core::{
+        drag::{Fed, Mover},
+        surface::{FRAME_BYTES, frames, pitch_bytes},
+    },
     libdevice_driver::{DriverInit, SURFACE_WINDOW_VA, local_key},
     libobject::{
         CapError, FrameAttribute, FrameKey, KeySlot, KeyTableKey, ObjectType, RawKey, Rights,
@@ -63,6 +70,8 @@ pub struct Window {
     red_low: bool,
     surface: *mut u32,
     pitch_pixels: usize,
+    /// Moves the window on an Alt-drag.
+    mover: Cell<Mover>,
 }
 
 impl Window {
@@ -95,8 +104,10 @@ impl Window {
         let id = compositor
             .create_window(&table, WIDTH, HEIGHT, 0)
             .unwrap_or_else(|error| panic!("wood: create_window failed: {error:?}"));
-        // A place is a courtesy: the window works anywhere.
+        // A place is a courtesy: the window works anywhere. An Alt-drag
+        // moves it from wherever it ended up.
         let _moved = compositor.move_window(id, PLACE_X, PLACE_Y);
+        let place = compositor.position(id).unwrap_or((PLACE_X, PLACE_Y));
 
         // The Frames are in the table in address order, one for each 2 MiB.
         let count = frames(WIDTH, HEIGHT).unwrap_or(0);
@@ -133,9 +144,27 @@ impl Window {
                 usize::try_from(SURFACE_WINDOW_VA).unwrap_or(0),
             ),
             pitch_pixels: usize::try_from(pitch_bytes(WIDTH) / 4).unwrap_or(0),
+            mover: Cell::new(Mover::new(place)),
         };
         window.set_title(TITLE);
         window
+    }
+
+    /// Follow `event`, one of the window's, for an Alt-drag, moving the
+    /// window as the drag goes. Returns whether the event belonged to a move,
+    /// so that the engine does not see it.
+    pub fn follow_drag(&self, event: &Event) -> bool {
+        let mut mover = self.mover.get();
+        let fed = mover.feed(event);
+        if let Fed::MoveTo(x, y) = fed
+            && self.compositor.move_window(self.id, x, y).is_err()
+            && let Ok(place) = self.compositor.position(self.id)
+        {
+            // Refused: follow where the compositor has the window.
+            mover.moved_to(place);
+        }
+        self.mover.set(mover);
+        fed != Fed::Pass
     }
 
     /// Set the window's title to `title`, cut to what the compositor keeps.

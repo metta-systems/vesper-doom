@@ -146,6 +146,11 @@ impl Keyboard {
     }
 
     fn handle(&self, event: &Event, window: &Window) {
+        // An Alt-drag moves the window; its press, motion and release are not
+        // the engine's.
+        if window.follow_drag(event) {
+            return;
+        }
         match event.kind {
             Kind::Key if page_of(event.code) == page::KEYBOARD => {
                 self.key(usage_of(event.code), event.value, event.timestamp);

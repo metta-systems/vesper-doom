@@ -5,8 +5,8 @@
 # Wood draws the game in a window of the compositor, a program in the same
 # image, and reads the keys the compositor routes to that window on the
 # interface's io-channel, rebuilding them with `snapshot` after records were
-# dropped.
-uses compositor_v1 via component compositor { pixel_order, create_window, commit, set_title, move_window, snapshot }
+# dropped. An Alt-drag moves the window from its `position`.
+uses compositor_v1 via component compositor { pixel_order, create_window, commit, set_title, move_window, position, snapshot }
 # Wood's playback Thread streams the mixed sound effects to the PWM audio
 # driver on the interface's io-channel. Wood has no device tree node, so the
 # chain starts from the node found by its compatible string; an image without
