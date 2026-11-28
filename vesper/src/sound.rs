@@ -2,7 +2,7 @@
 //! (`room::engine::sound::mixer`) on a playback Thread of Wood's own, on top
 //! of the music the MIDI synthesiser component renders for each period
 //! ([`music`](crate::music)), and streamed to the PWM audio driver through
-//! `audio_v1` (decisions D5 and D10 of `doc/agentic/audio-design.md`).
+//! `audio_v1` (AUDIO-5 and AUDIO-10 of `doc/agentic/audio-design.md`).
 //!
 //! The two Threads share [`VOICES`] and nothing else of the engine: the game
 //! Thread, through Wood's [`Platform`](room::engine::platform::Platform)

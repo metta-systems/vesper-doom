@@ -2,8 +2,8 @@
 //!
 //! Reads every MUS lump (`D_*`) of the IWAD and converts it with Room's
 //! `mus2midi` as the game does. With `--out-dir` it writes every song as
-//! `<lump>.mid`, which Vesper's `sf2-trim` trims the SC-55 bank to (audio
-//! decision D9.4): `just _wood-soundfont`. With `--song` and `--midi` it
+//! `<lump>.mid`, which Vesper's `sf2-trim` trims the SC-55 bank to
+//! (AUDIO-17): `just _wood-soundfont`. With `--song` and `--midi` it
 //! writes one song.
 
 use {

@@ -1,6 +1,6 @@
 //! Wood's music: the engine's songs played by the MIDI synthesiser component
 //! through `midi_synth_v1`, pulled by the playback Thread one period at a
-//! time and mixed under the sound effects (decision D10 of
+//! time and mixed under the sound effects (AUDIO-10 of
 //! `doc/agentic/audio-design.md`).
 //!
 //! The game Thread, through Wood's `music_*` platform methods, only queues
