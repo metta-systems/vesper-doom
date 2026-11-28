@@ -57,11 +57,11 @@ mod tests {
         denominator: 2268,
     };
 
-    /// The Raspberry Pi 4's audio rate, its 54 MHz oscillator over 1225
-    /// (44 081.63 Hz), as `audio_v1.rate` reports it there.
+    /// The Raspberry Pi 4's audio rate, its 54 MHz oscillator divided by 2
+    /// over 612 (44 117.65 Hz), as `audio_v1.rate` reports it there.
     const PI4_RATE: Rate = Rate {
-        numerator: 54_000_000,
-        denominator: 1225,
+        numerator: 27_000_000,
+        denominator: 612,
     };
 
     struct Data {
@@ -314,8 +314,8 @@ mod tests {
             (
                 PI4_RATE,
                 [
-                    ("D_INTROA", 0x3496_7a61_2f93_fbfc, 64),
-                    ("D_E1M5", 0xfef4_b67e_c709_f3bb, 64),
+                    ("D_INTROA", 0xdf45_5618_cb8e_c18e, 64),
+                    ("D_E1M5", 0x698d_2ca6_2782_ceb0, 64),
                 ],
             ),
         ] {
@@ -351,11 +351,11 @@ mod tests {
             ),
             (
                 PI4_RATE,
-                440_816,
+                441_176,
                 [
-                    // Recorded 2026-11-24, the same synthesiser at 54 MHz / 1225.
-                    ("D_E1M1", 0x3cfc_e3de_cea8_43e0_u64, 852),
-                    ("D_INTRO", 0xa3db_5a39_9dac_d50e_u64, 861),
+                    // Recorded 2026-11-24, the same synthesiser at 27 MHz / 612.
+                    ("D_E1M1", 0x8a04_c64d_4937_271c_u64, 853),
+                    ("D_INTRO", 0x40a0_f215_5373_3209_u64, 862),
                 ],
             ),
         ] {
