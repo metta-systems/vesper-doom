@@ -62,12 +62,6 @@
 #![allow(unpredictable_function_pointer_comparisons)]
 // C-style indexed loops are kept where the original had them.
 #![allow(clippy::needless_range_loop, clippy::explicit_counter_loop)]
-// The lint looks at every identifier in the crate at once, so it can only be
-// expected here, at the crate root.
-#![expect(
-    uncommon_codepoints,
-    reason = "zerocopy's KnownLayout derive (the WAD record formats) generates identifiers containing 'ẕ'"
-)]
 
 extern crate alloc;
 
