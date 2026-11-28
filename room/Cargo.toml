@@ -26,7 +26,7 @@ rangecheck = []
 platform-vesper = []
 # Render the host's music with Vesper's integer synthesiser (vesper-synth)
 # instead of rustysynth, for listening checks and comparisons; rustysynth stays
-# the default (Vesper audio decision D9.6). `cargo run --features vesper-synth`.
+# the default. `cargo run --features vesper-synth`.
 vesper-synth = ["dep:vesper-synth"]
 
 # The engine library is `no_std` + `alloc` and uses only these.
