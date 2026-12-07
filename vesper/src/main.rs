@@ -54,6 +54,9 @@ mod program {
 
     libuser::entry!(main);
 
+    // The imports this component records in its ELF (`interfaces/imports.if`).
+    include!(concat!(env!("OUT_DIR"), "/imports.rs"));
+
     /// Nanoseconds between two tries while the compositor cannot answer yet.
     const RETRY_NS: u64 = 200_000_000;
 
