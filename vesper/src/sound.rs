@@ -35,8 +35,8 @@
 use {
     crate::music::{COMMANDS, Music, PLAYING},
     audio_client::audio_v1::{Bindings, Client, Error, Exception},
-    audio_pwm_bcm2835::stream::{CHANNEL_SLOTS, FRAME_BYTES, channel_at},
     core::sync::atomic::{AtomicBool, AtomicU8, Ordering},
+    libaudio_channel::{CHANNEL_SLOTS, FRAME_BYTES, channel_at},
     libdevice_driver::driver_init,
     libio_channel::{Consumer, IoRec, NoEvent, Packet, Producer},
     libobject::{EventCountKey, NotificationKey, RawKey},

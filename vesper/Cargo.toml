@@ -20,9 +20,9 @@ qemu = ["libuser/qemu", "liblog-client/qemu"]
 
 [target.'cfg(target_os = "vesper")'.dependencies]
 audio-client = { workspace = true }
-# The audio_v1 io-channel's layout.
-audio-pwm-bcm2835 = { workspace = true }
 compositor-client = { workspace = true }
+# The audio_v1 io-channel's layout.
+libaudio-channel = { workspace = true }
 libcompositor-core = { workspace = true }
 libdevice-driver = { workspace = true }
 libheap = { workspace = true }
