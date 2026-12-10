@@ -1,6 +1,6 @@
 //! The engine's log: each record of the `log` crate as a line on Wood's
 //! `log_v1` channel to the log server (`liblog-client`), which writes it to the
-//! UART, and on the semihosting console under QEMU (`wood: INFO text`).
+//! UART, or to the semihosting console under QEMU.
 //! Logging never waits, so the playback Thread logs too: a line that finds no
 //! buffer free is dropped and counted.
 

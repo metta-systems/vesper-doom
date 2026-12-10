@@ -212,13 +212,13 @@ impl Platform for Wood {
 
     fn quit(&self, code: i32) -> ! {
         // Under QEMU the engine quitting ends the run, with its exit status.
-        #[cfg(feature = "qemu")]
+        #[cfg(qemu)]
         {
             log::info!("the engine quit with exit status {code}");
             libuser::semihosting::exit(code.cast_unsigned())
         }
         // On hardware the rest of the system keeps running: park the thread.
-        #[cfg(not(feature = "qemu"))]
+        #[cfg(not(qemu))]
         {
             log::info!("the engine quit with exit status {code}; parking");
             loop {

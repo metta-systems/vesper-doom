@@ -13,11 +13,6 @@ readme = { workspace = true }
 repository = { workspace = true }
 version = { workspace = true }
 
-[features]
-default = []
-# The engine's log and the frame trace on the semihosting console too.
-qemu = ["libuser/qemu", "liblog-client/qemu"]
-
 [target.'cfg(target_os = "vesper")'.dependencies]
 audio-client = { workspace = true }
 compositor-client = { workspace = true }
