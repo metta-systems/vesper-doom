@@ -43,8 +43,9 @@ const HEIGHT: u32 = DOOMGENERIC_RESY as u32;
 const PLACE_X: i32 = 370;
 const PLACE_Y: i32 = 350;
 
-/// The window's title until the engine names the game.
-const TITLE: &str = "Wood";
+/// The window's title. The engine's own name for the game does not replace it
+/// (see `platform.rs`), so that a test driver finds the window by it.
+const TITLE: &str = "wood";
 
 /// Bytes of a title the compositor keeps.
 const MAX_TITLE: usize = 64;
@@ -169,7 +170,7 @@ impl Window {
 
     /// Set the window's title to `title`, cut to what the compositor keeps.
     /// A title is a courtesy: the window works without one.
-    pub fn set_title(&self, title: &str) {
+    fn set_title(&self, title: &str) {
         let bytes = &title.as_bytes()[..title.len().min(MAX_TITLE)];
         if let Some(area) = self.compositor.data_area()
             && area.write_bytes(0, bytes)

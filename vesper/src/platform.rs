@@ -121,9 +121,10 @@ impl Platform for Wood {
         self.keyboard.next_key(&self.window)
     }
 
-    fn set_window_title(&self, title: &str) {
-        self.window.set_title(title);
-    }
+    // The window keeps the title `wood`, which a test driver finds it by: the
+    // compositor draws no title bars, so the engine's name for the game would
+    // show nowhere.
+    fn set_window_title(&self, _title: &str) {}
 
     fn sound_init(&self) -> bool {
         sound::start(&self.timer)
