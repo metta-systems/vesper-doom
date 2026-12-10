@@ -8,11 +8,14 @@
 //! display's pixel order and opaque ([`Window::pixel`]), and Wood commits
 //! it whole; the compositor deals with its write-combining mapping of the
 //! surface when it composes the window. Dragging the window with Alt held
-//! moves it ([`Window::follow_drag`], `compositor_core::drag`).
+//! moves it ([`Window::follow_drag`], `compositor_core::drag`) through
+//! `window_placement_v1`. The window's title is `wood` for good, which a test
+//! driver looks it up by (`window_activation_v1.window_by_title`).
 
 use {
-    compositor_client::compositor_v1::{
-        Client as CompositorClient, Error as CompositorError, PixelOrder,
+    compositor_client::{
+        compositor_v1::{Client as CompositorClient, Error as CompositorError, PixelOrder},
+        window_placement_v1::{Bindings as PlacementBindings, Client as PlacementClient},
     },
     core::{
         cell::Cell,
@@ -65,6 +68,8 @@ fn capability_failed<Value>(step: &'static str) -> impl FnOnce(CapError) -> Valu
 /// The compositor's window the engine's frames go to.
 pub struct Window {
     compositor: CompositorClient,
+    /// Where the window is moved (`window_placement_v1`)
+    placement: PlacementClient,
     id: u32,
     /// Whether the display's pixels have red in the low byte (else in the
     /// third, with blue low).
@@ -107,8 +112,9 @@ impl Window {
             .unwrap_or_else(|error| panic!("wood: create_window failed: {error:?}"));
         // A place is a courtesy: the window works anywhere. An Alt-drag
         // moves it from wherever it ended up.
-        let _moved = compositor.move_window(id, PLACE_X, PLACE_Y);
-        let place = compositor.position(id).unwrap_or((PLACE_X, PLACE_Y));
+        let placement = PlacementClient::new(PlacementBindings::from_imports(init.imports()));
+        let _moved = placement.move_window(id, PLACE_X, PLACE_Y);
+        let place = placement.position(id).unwrap_or((PLACE_X, PLACE_Y));
 
         // The Frames are in the table in address order, one for each 2 MiB.
         let count = frames(WIDTH, HEIGHT).unwrap_or(0);
@@ -139,6 +145,7 @@ impl Window {
 
         let window = Self {
             compositor,
+            placement,
             id,
             red_low: order == PixelOrder::Rgb,
             surface: core::ptr::with_exposed_provenance_mut(
@@ -158,8 +165,8 @@ impl Window {
         let mut mover = self.mover.get();
         let fed = mover.feed(event);
         if let Fed::MoveTo(x, y) = fed
-            && self.compositor.move_window(self.id, x, y).is_err()
-            && let Ok(place) = self.compositor.position(self.id)
+            && self.placement.move_window(self.id, x, y).is_err()
+            && let Ok(place) = self.placement.position(self.id)
         {
             // Refused: follow where the compositor has the window.
             mover.moved_to(place);
