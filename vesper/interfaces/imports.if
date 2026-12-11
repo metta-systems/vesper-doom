@@ -9,17 +9,16 @@
 # (`window_placement_v1`).
 uses compositor_v1 via component compositor { pixel_order, create_window, commit, set_title, snapshot }
 uses window_placement_v1 via component compositor { move_window, position }
-# Wood's playback Thread streams the mixed sound effects to the PWM audio
-# driver on the interface's io-channel. Wood has no device tree node, so the
-# chain starts from the node found by its compatible string; an image without
-# the driver (or a tree with the PWM node disabled) leaves it unlinked, and
-# Wood runs silent.
-uses audio_v1 via device compatible "brcm,bcm2835-pwm" { rate, open, close, underruns }
-# The playback Thread sends the engine's songs to the MIDI synthesiser, a
-# program in the same image, and pulls each period's rendered music back on
-# the interface's io-channel, mixing the sound effects on top. An image
-# without the synthesiser leaves it unlinked, and the music stays silent.
-uses midi_synth_v1 via component midi_synth { open, close, service, playing }
+# Wood's playback Thread streams the mixed sound effects on the interface's
+# io-channel to the audio output the image binds to the `audio_out` role; an
+# image without one (or a tree with the PWM node disabled) leaves it unlinked,
+# and Wood runs silent.
+uses audio_v1 via role audio_out { rate, open, close, underruns }
+# The playback Thread sends the engine's songs to the MIDI synthesiser the
+# image binds to the `midi_synth` role, and pulls each period's rendered music
+# back on the interface's io-channel, mixing the sound effects on top. An
+# image without one leaves it unlinked, and the music stays silent.
+uses midi_synth_v1 via role midi_synth { open, close, service, playing }
 # The engine's log goes to the log server, the program holding the UART, on
 # the interface's io-channel; neither Thread ever waits for it. An image
 # without the log server leaves it unlinked, and the log shows on the
@@ -27,4 +26,4 @@ uses midi_synth_v1 via component midi_synth { open, close, service, playing }
 uses log_v1 via component log_server { flush }
 # The ARM and core clocks, logged when the music starts: the synthesiser's
 # render time per period means little without them.
-uses mailbox_v1 via device compatible "raspberrypi,bcm2835-firmware", mboxes { get_clock_rate }
+uses mailbox_v1 via role firmware { get_clock_rate }
