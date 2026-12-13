@@ -130,7 +130,6 @@ dhat = { version = "0.3", optional = true }
 Run:
 
 ```bash
-cargo run --features dhat-heap
 cargo test --test demo_playthrough --features dhat-heap
 ```
 

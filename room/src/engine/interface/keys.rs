@@ -1,8 +1,7 @@
 //! Doom engine key code constants.
 //!
 //! These match the `#define KEY_*` constants in `vendor/doomgeneric/doomkeys.h`.
-//! The `to_doom_key` mapping lives in the binary's `platform/keys.rs` because
-//! it depends on winit.
+//! The platform maps its own key events to them (Wood: `userspace/wood/vesper`).
 //!
 //! Key codes use a simple encoding: printable ASCII characters map to their
 //! ASCII values, while special and extended keys are encoded in the range

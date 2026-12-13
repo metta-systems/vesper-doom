@@ -28,9 +28,9 @@ liblog-client = { workspace = true }
 mailbox-client = { workspace = true }
 libmeddle-runtime = { workspace = true }
 libobject = { workspace = true }
-# The midi_synth_v1 packet protocol and the data pages' layout.
-midi-synth = { workspace = true }
 midi-synth-client = { workspace = true }
+# The midi_synth_v1 packet protocol and the data pages' layout.
+midi-synth-protocol = { workspace = true }
 libuser = { workspace = true }
 log = { workspace = true }
 room = { workspace = true }

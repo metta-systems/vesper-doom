@@ -1,7 +1,5 @@
-//! A sound-effect mixer for platforms without one of their own.
-//!
-//! The host platform hands each sound to `rodio`; a platform that only has
-//! a PCM output (Vesper's `audio_v1`) mixes here instead. Two sides share
+//! The sound-effect mixer: Metta's `audio_v1` is a PCM output, so Wood mixes
+//! here. Two sides share
 //! [`SharedVoices`]:
 //!
 //! - the game Thread, through the [`Platform`](crate::engine::platform::Platform)

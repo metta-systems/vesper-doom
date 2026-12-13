@@ -25,11 +25,11 @@ use {
     libmeddle_runtime::PAGE_BYTES,
     libobject::{EventCountKey, RawKey},
     mailbox_client::mailbox_v1::{Bindings as MailboxBindings, Client as MailboxClient, Clock},
-    midi_synth::{
+    midi_synth_client::midi_synth_v1::{Bindings, CHANNEL_PAGES, Client, Error, Exception},
+    midi_synth_protocol::{
         CHANNEL_SLOTS, Command, PERIOD_BYTES, PERIOD_FRAMES, RENDER_AREA_BYTES, SONG_FIRST,
         SONG_LAST, SONG_LOOPING, ServiceWindow, channel_at, volume_value,
     },
-    midi_synth_client::midi_synth_v1::{Bindings, CHANNEL_PAGES, Client, Error, Exception},
 };
 
 /// What the engine asked of the music, in order.

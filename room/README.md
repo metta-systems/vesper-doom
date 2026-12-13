@@ -4,9 +4,8 @@
   <img src=".readme/room.png" alt="room screenshot" />
 </div>
 
-A complete Rust port of [doomgeneric](https://github.com/ozkl/doomgeneric) using
-[winit](https://github.com/rust-windowing/winit) and [wgpu](https://github.com/gfx-rs/wgpu)
-for the platform layer.
+A complete Rust port of [doomgeneric](https://github.com/ozkl/doomgeneric): the
+engine library of Wood, which runs it on Metta (`../vesper`).
 
 ## What is this?
 
@@ -22,14 +21,11 @@ The port was done **module-by-module**:
    instead of the C one.
 2. Once replaced, the corresponding `.c` file was removed from
    `doomgeneric-sys/build.rs`.
-3. The platform layer (window creation, GPU rendering, keyboard input) is
-   pure Rust, built on [winit](https://github.com/rust-windowing/winit)
-   and [wgpu](https://github.com/gfx-rs/wgpu).
 
 The engine library is `no_std` + `alloc`: it reaches the OS only through the
 `Platform` trait (`src/engine/platform.rs`: frames, input, time, sound,
-files, quit, the error dialog) and logs through the `log` crate, so it also
-builds for bare-metal targets such as Vesper.
+files, quit, the error dialog) and logs through the `log` crate. Wood
+implements the trait on Metta.
 
 The `lib_sources` list in `doomgeneric-sys/build.rs` is now empty — all engine
 subsystems (`r_draw`, `p_setup`, `z_zone`, `g_game`, `d_main`, and every other
@@ -39,7 +35,11 @@ A regression-test suite (`room/tests/c_tests/`) pins the constants, tables
 and behaviour of the original C modules, so a change to the port that drifts
 from the C engine fails there.
 
-Sound effects and music are implemented via [rodio](https://github.com/RustAudio/rodio). SFX uses stereo panning; music uses the [Roland SC-55 SoundFont](https://github.com/GuihongWang/SC55Soundfont) via [rustysynth](https://github.com/sinshu/rustysynth). A custom soundfont can be specified with `-sf2 <path>`.
+Sound effects are mixed in the engine (`src/engine/sound/mixer.rs`), with
+stereo panning. Music is converted to MIDI (`src/engine/sound/mus2midi.rs`);
+on Metta, Wood sends it to the MIDI synthesiser component, which plays it
+with the [Roland SC-55 SoundFont](https://github.com/GuihongWang/SC55Soundfont)
+trimmed to the songs.
 
 ## Project layout
 
@@ -51,19 +51,7 @@ room/
 │   ├── c_tests/             Regression tests pinning the C modules' behaviour
 │   └── demo_playthrough.rs  Plays the demos headless against a frame baseline
 └── src/
-    ├── main.rs              Entry point: runs the selected platform
     ├── lib.rs               The engine library
-    ├── platform/
-    │   ├── mod.rs           Platform selection
-    │   ├── std.txt          Why the engine needs no std (it is no_std + alloc)
-    │   ├── host/            winit + wgpu + rodio
-    │   │   ├── mod.rs       The `Platform` impl: video, input, timer, audio calls
-    │   │   ├── system.rs    Files, exit and the Zenity error dialog
-    │   │   ├── app.rs       winit ApplicationHandler, run()
-    │   │   ├── gpu.rs       wgpu renderer (texture upload + fullscreen blit)
-    │   │   ├── keys.rs      winit KeyCode → Doom key byte mapping
-    │   │   └── audio/       Sound and music on rodio + rustysynth
-    │   └── vesper/          Placeholder `Platform` impl for the Vesper component
     └── engine/              Ported engine, one module per C file (see doom.md)
         ├── mod.rs           Module list
         ├── platform.rs      doomgeneric: the `Platform` trait and engine entry point
@@ -84,42 +72,13 @@ room/
         └── memio.rs         Not placed yet
 ```
 
-## Prerequisites
+## Testing
 
-- A Rust toolchain (stable, ≥ 1.75).
-- A C compiler (`gcc` or `clang`).
-- A Doom WAD file (`doom1.wad`, `doom.wad`, `doom2.wad`, `freedoom1.wad`, …).
-  The shareware episode is freely available from many sources.
-
-## Building
+The tests run the engine headless on a host, on the shareware WAD (`../wad`):
 
 ```bash
-cargo build --release
+just test
 ```
-
-## Running
-
-```bash
-cargo run --release -- -iwad /path/to/doom1.wad
-```
-
-Any arguments after `--` are forwarded to the Doom engine unchanged.
-
-## How it works
-
-The engine runs inside the winit event loop:
-
-1. `ApplicationHandler::resumed` creates the window and initialises the wgpu
-   renderer, storing both in thread-local statics accessible to the `DG_*`
-   callbacks.
-2. `ApplicationHandler::about_to_wait` calls `doomgeneric_Create` on the first
-   invocation (which initialises all Doom subsystems and runs the first tick),
-   then `doomgeneric_Tick` on every subsequent invocation.
-3. `DG_DrawFrame` (called from inside `doomgeneric_Tick`) uploads the 640 × 400
-   BGRA pixel buffer produced by `I_FinishUpdate` to a wgpu texture and blits
-   it to the swapchain surface via a fullscreen-quad render pass.
-4. Keyboard events collected by `ApplicationHandler::window_event` are placed
-   into a `VecDeque`; `DG_GetKey` pops them one at a time per tick.
 
 ## Known limitations
 

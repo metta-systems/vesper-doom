@@ -6,18 +6,17 @@
 //! - [`engine`] - Rust ports of the `doomgeneric` C sources, grouped into
 //!   subsystem modules by their C prefix (see `doom.md`). The engine reaches
 //!   the platform only through the
-//!   [`Platform`](engine::platform::Platform) trait; the `room` binary
-//!   implements it in `src/platform/`.
+//!   [`Platform`](engine::platform::Platform) trait; Wood
+//!   (`userspace/wood/vesper`) implements it on Metta.
 //! - [`types`] - cross-cutting FFI-safe type aliases (currently just the
 //!   tri-state [`types::Boolean`] mirroring Doom's `unsigned int boolean`).
 //!
-//! The `room` binary (`src/main.rs`, with its platforms in `src/platform/`)
-//! and the regression tests in `tests/` consume this crate.
+//! Wood and the regression tests in `tests/` consume this crate.
 //!
 //! The library is `no_std` and needs only `core` and `alloc`: files, exit
 //! and the error dialog come from the
 //! [`Platform`](engine::platform::Platform), and console output goes
-//! through the `log` crate, so it builds for Vesper as it does for a host.
+//! through the `log` crate.
 //! The engine allocates only through `alloc` (`Vec`, `Box` and, for the
 //! zone heap, `alloc::alloc`); the binary that links it provides the
 //! `#[global_allocator]` and, to see the log, a logger. Unit tests build it

@@ -14,22 +14,12 @@ readme = "README.md"
 name = "room"
 path = "src/lib.rs"
 
-[[bin]]
-name = "room"
-path = "src/main.rs"
-
 [features]
 dhat-heap = ["dep:dhat"]
 rangecheck = []
-# Build the binary with the placeholder Vesper platform (src/platform/vesper)
-# instead of the winit/wgpu/rodio host platform, to compile-check it on a host.
-platform-vesper = []
-# Render the host's music with Vesper's integer synthesiser (vesper-synth)
-# instead of rustysynth, for listening checks and comparisons; rustysynth stays
-# the default. `cargo run --features vesper-synth`.
-vesper-synth = ["dep:vesper-synth"]
 
-# The engine library is `no_std` + `alloc` and uses only these.
+# The engine library is `no_std` + `alloc` and uses only these. It runs on
+# Metta as Wood (userspace/wood/vesper); the tests run it headless on a host.
 [dependencies]
 # Zero-copy views of the little-endian WAD on-disk records.
 zerocopy = { version = "0.8", features = ["derive"] }
@@ -40,49 +30,6 @@ log = "0.4"
 # Optional heap profiler (use with --features dhat-heap).
 dhat = { version = "0.3", optional = true }
 
-# The host platform of the `room` binary (src/platform/host). Bare-metal
-# targets and Vesper do not build it, so the library checks there without
-# these.
-[target.'cfg(not(any(target_os = "none", target_os = "vesper")))'.dependencies]
-# Cross-platform window creation and event handling.
-winit = "0.30"
-
-# Cross-platform GPU API.
-wgpu = { version = "29", features = ["wgsl"] }
-
-# Blocking async executor – used to wait for wgpu futures.
-pollster = "0.4"
-
-# Safe transmutation between byte slices and typed buffers.
-bytemuck = { version = "1", features = ["derive"] }
-
-# Cross-platform audio playback, used for SFX.
-rodio = "0.22"
-
-# Pure-Rust SF2 soundfont synthesizer, used for Doom music playback.
-rustysynth = "1"
-
-# Vesper's integer SoundFont synthesiser, opt-in (feature `vesper-synth`).
-vesper-synth = { path = "../../synth", optional = true }
-
-# Simple logger backed by stderr.
-env_logger = "0.11"
-
 [dev-dependencies]
-# Golden hashes of vesper-synth's renders in the music tests.
-seahash = "4.1"
-
-# The IWAD's music through vesper-synth (Vesper's `userspace/synth`, beside this
-# checkout): `just test-music`.
-[[test]]
-name = "doom_music"
-required-features = ["vesper-synth"]
-
-[lints.rust]
-# Vesper's custom target sets `target_os = "vesper"` (src/platform/mod.rs).
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("vesper"))'] }
-
-[profile.release]
-lto = true
-codegen-units = 1
-opt-level = 's'
+# The engine's log in the demo tests.
+env_logger = "0.11"
