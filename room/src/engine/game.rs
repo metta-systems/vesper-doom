@@ -3083,6 +3083,44 @@ pub unsafe fn G_CheckDemoStatus() -> boolean {
 }
 
 // ---------------------------------------------------------------------------
+// Inner read helper — used by tests and by G_ReadDemoTiccmd
+// ---------------------------------------------------------------------------
+
+/// Pure implementation of the demo ticcmd read, parameterised over the
+/// demo-pointer and longtics flag so unit tests can call it without globals.
+///
+/// # Safety
+///
+/// `*p` must point into a valid, sufficiently-long demo buffer: at least 4 bytes
+/// remaining for non-longtics demos, or 5 bytes for longtics. The pointer is advanced
+/// past the bytes consumed. `cmd` must be a valid, writable `TiccmdT`.
+#[inline]
+unsafe fn read_demo_ticcmd_inner(p: &mut *mut u8, cmd: &mut TiccmdT, is_longtics: bool) {
+    cmd.forwardmove = (**p) as i8;
+    *p = p.add(1);
+
+    cmd.sidemove = (**p) as i8;
+    *p = p.add(1);
+
+    if is_longtics {
+        let lo = **p;
+        *p = p.add(1);
+        let hi = **p;
+        *p = p.add(1);
+        // C: angleturn = lo; angleturn |= (hi << 8);  — both lo and hi unsigned
+        cmd.angleturn = (lo as i16) | ((hi as i16) << 8);
+    } else {
+        let byte = **p;
+        *p = p.add(1);
+        // C: cmd->angleturn = ((unsigned char)*demo_p++) << 8
+        cmd.angleturn = ((byte as u32) << 8) as i16;
+    }
+
+    cmd.buttons = **p;
+    *p = p.add(1);
+}
+
+// ---------------------------------------------------------------------------
 // Unit tests
 // ---------------------------------------------------------------------------
 
@@ -3493,42 +3531,4 @@ mod tests {
         assert_eq!(BTS_SAVEMASK, 28);
         assert_eq!(BTS_SAVESHIFT, 2);
     }
-}
-
-// ---------------------------------------------------------------------------
-// Inner read helper — used by tests and by G_ReadDemoTiccmd
-// ---------------------------------------------------------------------------
-
-/// Pure implementation of the demo ticcmd read, parameterised over the
-/// demo-pointer and longtics flag so unit tests can call it without globals.
-///
-/// # Safety
-///
-/// `*p` must point into a valid, sufficiently-long demo buffer: at least 4 bytes
-/// remaining for non-longtics demos, or 5 bytes for longtics. The pointer is advanced
-/// past the bytes consumed. `cmd` must be a valid, writable `TiccmdT`.
-#[inline]
-unsafe fn read_demo_ticcmd_inner(p: &mut *mut u8, cmd: &mut TiccmdT, is_longtics: bool) {
-    cmd.forwardmove = (**p) as i8;
-    *p = p.add(1);
-
-    cmd.sidemove = (**p) as i8;
-    *p = p.add(1);
-
-    if is_longtics {
-        let lo = **p;
-        *p = p.add(1);
-        let hi = **p;
-        *p = p.add(1);
-        // C: angleturn = lo; angleturn |= (hi << 8);  — both lo and hi unsigned
-        cmd.angleturn = (lo as i16) | ((hi as i16) << 8);
-    } else {
-        let byte = **p;
-        *p = p.add(1);
-        // C: cmd->angleturn = ((unsigned char)*demo_p++) << 8
-        cmd.angleturn = ((byte as u32) << 8) as i16;
-    }
-
-    cmd.buttons = **p;
-    *p = p.add(1);
 }

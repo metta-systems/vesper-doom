@@ -36,9 +36,6 @@
 //! - `clippy::needless_range_loop`, `clippy::explicit_counter_loop` - direct
 //!   index loops are kept where the originals were so the diff with C stays
 //!   minimal.
-//! - `uncommon_codepoints` - zerocopy's `KnownLayout` derive generates
-//!   identifiers containing 'ẕ'; the lint is crate-wide, so it is expected
-//!   at the root.
 //!
 //! `unsafe_op_in_unsafe_fn` (on by default in edition 2024) is enforced
 //! crate-wide: an `unsafe fn` wraps its unsafe operations in `unsafe {}`

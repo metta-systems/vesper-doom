@@ -158,13 +158,20 @@ impl Window {
         window
     }
 
-    /// Follow `event`, one of the window's, for an Alt-drag, moving the
-    /// window as the drag goes. Returns whether the event belonged to a move,
-    /// so that the engine does not see it.
+    /// Follow `event`, one of the window's, for an Alt-drag. Returns whether
+    /// the event belonged to a move, so that the engine does not see it.
     pub fn follow_drag(&self, event: &Event) -> bool {
         let mut mover = self.mover.get();
         let fed = mover.feed(event);
-        if let Fed::MoveTo(x, y) = fed
+        self.mover.set(mover);
+        fed != Fed::Pass
+    }
+
+    /// Move the window as an Alt-drag goes, once every waiting event was
+    /// followed ([`follow_drag`](Self::follow_drag)).
+    pub fn finish_drag(&self) {
+        let mut mover = self.mover.get();
+        if let Some((x, y)) = mover.take_move()
             && self.placement.move_window(self.id, x, y).is_err()
             && let Ok(place) = self.placement.position(self.id)
         {
@@ -172,7 +179,6 @@ impl Window {
             mover.moved_to(place);
         }
         self.mover.set(mover);
-        fed != Fed::Pass
     }
 
     /// Set the window's title to `title`, cut to what the compositor keeps.

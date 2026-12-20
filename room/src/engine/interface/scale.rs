@@ -64,6 +64,10 @@ use {
     core::{ffi::c_void, ptr},
 };
 
+/// A scaling driver: draws the rectangle `(x1, y1)`–`(x2, y2)` of the source
+/// buffer set by [`I_InitScale`] and returns nonzero on success.
+pub type ScaleDriver = unsafe fn(i32, i32, i32, i32) -> i32;
+
 /// A screen scaling mode descriptor, matching `screen_mode_t` in `i_video.h`.
 pub struct screen_mode_t {
     /// Output buffer width in pixels.
@@ -73,7 +77,7 @@ pub struct screen_mode_t {
     /// Optional initialiser called once with the game palette.
     pub init_mode: Option<unsafe fn(*mut u8)>,
     /// Draw function: copies src buffer → dest buffer for the given rectangle.
-    pub draw_screen: Option<unsafe fn(i32, i32, i32, i32) -> i32>,
+    pub draw_screen: Option<ScaleDriver>,
     /// True when this mode uses blended interpolation (lower visual quality).
     pub poor_quality: i32,
 }

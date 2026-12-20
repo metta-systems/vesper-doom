@@ -608,6 +608,7 @@ fn resolve_saved_references(world: &mut World, loaded_mobjs: &[(MobjId, SavedMob
 /// - `info` is saved as an address; it is skipped, and the caller sets it
 ///   from `type` (C reads the address, then the caller overwrites it with
 ///   `&mobjinfo[type]`).
+///
 /// C origin: `saveg_read_mobj_t`.
 fn saveg_read_mobj_t(world: &mut World, mobj_id: MobjId) -> SavedMobjReferences {
     let mobjs = &mut world.mobjs;
@@ -882,6 +883,7 @@ fn saveg_write_pspdef_t(s: &PspdefT) {
 ///   [`resolve_saved_references`] to set once every map object is read.
 /// - Each of `NUMPSPRITES` player-sprite slots is read via
 ///   `saveg_read_pspdef_t`.
+///
 /// C origin: `saveg_read_player_t`.
 fn saveg_read_player_t(s: &mut PlayerT) -> u32 {
     // mo (a save ordinal; set when the player's map object is read)
@@ -2106,11 +2108,12 @@ mod tests {
     fn endian_write_read_32() {
         let _g = LOCK.lock().unwrap();
         let val: u32 = 0x12345678;
-        let mut buf = Vec::new();
-        buf.push((val & 0xff) as u8);
-        buf.push(((val >> 8) & 0xff) as u8);
-        buf.push(((val >> 16) & 0xff) as u8);
-        buf.push(((val >> 24) & 0xff) as u8);
+        let buf = [
+            (val & 0xff) as u8,
+            ((val >> 8) & 0xff) as u8,
+            ((val >> 16) & 0xff) as u8,
+            ((val >> 24) & 0xff) as u8,
+        ];
         assert_eq!(buf[0], 0x78);
         assert_eq!(buf[1], 0x56);
         assert_eq!(buf[2], 0x34);
@@ -2118,16 +2121,15 @@ mod tests {
     }
 
     #[test]
-    #[allow(clippy::erasing_op)]
     fn padding_calculation() {
         let _g = LOCK.lock().unwrap();
-        // Test padding calculation: (4 - (pos & 3)) & 3
-        assert_eq!((4 - (0 & 3)) & 3, 0); // aligned
-        assert_eq!((4 - (1 & 3)) & 3, 3);
-        assert_eq!((4 - (2 & 3)) & 3, 2);
-        assert_eq!((4 - (3 & 3)) & 3, 1);
-        assert_eq!((4 - (4 & 3)) & 3, 0); // aligned
-        assert_eq!((4 - (5 & 3)) & 3, 3);
+        let padding = |position: usize| (4 - (position & 3)) & 3;
+        assert_eq!(padding(0), 0); // aligned
+        assert_eq!(padding(1), 3);
+        assert_eq!(padding(2), 2);
+        assert_eq!(padding(3), 1);
+        assert_eq!(padding(4), 0); // aligned
+        assert_eq!(padding(5), 3);
     }
 
     #[test]

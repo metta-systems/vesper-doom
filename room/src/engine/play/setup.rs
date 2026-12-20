@@ -1288,7 +1288,7 @@ mod tests {
         assert_eq!(correct, vec![0, 10, 15]);
 
         // Buggy (independent from base):
-        let buggy: Vec<usize> = linecounts.iter().copied().collect();
+        let buggy: Vec<usize> = linecounts.to_vec();
         assert_eq!(buggy, vec![10, 5, 3]);
 
         // They must NOT be equal.

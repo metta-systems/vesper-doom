@@ -1162,7 +1162,7 @@ mod tests {
 
             let tt = draw.translationtables;
             for i in 0..256usize {
-                if i >= 0x70 && i <= 0x7f {
+                if (0x70..=0x7f).contains(&i) {
                     assert_eq!(
                         *tt.add(i),
                         (0x60 + (i & 0xf)) as u8,

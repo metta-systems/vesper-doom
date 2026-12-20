@@ -588,9 +588,8 @@ pub fn TryRunTics() {
         let mut lowtic = get_low_tic();
         let availabletics = lowtic - gametic() / ticdup();
 
-        let counts: i32;
-        if MAIN_LOOP.borrow().new_sync != 0 {
-            counts = availabletics;
+        let counts: i32 = if MAIN_LOOP.borrow().new_sync != 0 {
+            availabletics
         } else {
             let mut c: i32;
             if realtics < availabletics - 1 {
@@ -609,8 +608,8 @@ pub fn TryRunTics() {
                 old_net_sync();
             }
 
-            counts = c;
-        }
+            c
+        };
 
         let mut counts = if counts < 1 { 1 } else { counts };
 

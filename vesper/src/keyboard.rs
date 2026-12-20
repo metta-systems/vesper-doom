@@ -140,7 +140,11 @@ impl Keyboard {
             if let Some(key) = self.pending.borrow_mut().pop_front() {
                 return Some(key);
             }
-            let event = receiver.borrow_mut().next_event()?;
+            let Some(event) = receiver.borrow_mut().next_event() else {
+                // Every waiting event was read: the drag's move, if any.
+                window.finish_drag();
+                return None;
+            };
             self.handle(&event, window);
         }
     }

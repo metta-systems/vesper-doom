@@ -1170,6 +1170,7 @@ pub const TRACEANGLE: i32 = 0xc000000;
 ///    exactly when the correction would overshoot.
 /// 3. Recomputes `momx`/`momy` from the new angle and the missile's `info->speed`.
 /// 4. Adjusts `momz` by ±`FRACUNIT/8` to converge on `tracer->z + 40` units.
+///
 /// Returns immediately if `tracer` is null or dead.
 ///
 /// The actor's `tracer`, if any, may be stale (C reads a dangling pointer
@@ -1778,6 +1779,7 @@ fn CheckBossEnd(session: &Session, motype: mobjtype_t) -> Boolean {
 ///   Arachnotron death raises floor tag 667.
 /// - Doom I episodes: calls `CheckBossEnd`; on success triggers `EV_DoFloor`/`EV_DoDoor`
 ///   with a synthetic `line_t` (tag 666) or falls through to `G_ExitLevel`.
+///
 /// Returns early if any player is dead, or if another live boss of the same type exists.
 pub fn A_BossDeath(world: &mut World, mo_id: MobjId) {
     // The type is set at spawn and never changes; the specials below
@@ -2030,8 +2032,6 @@ pub fn A_SpawnSound(world: &mut World, mo_id: MobjId) {
 /// The cube's `target` is the boss target spot (a dummy stands in for `None`,
 /// see [`P_SubstNullMobj`]).
 pub fn A_SpawnFly(world: &mut World, mo_id: MobjId) {
-    let type_0: mobjtype_t;
-
     let target = {
         let mobjs = &mut world.mobjs;
         let mo = &mut mobjs[mo_id];
@@ -2053,29 +2053,29 @@ pub fn A_SpawnFly(world: &mut World, mo_id: MobjId) {
     let fog = P_SpawnMobj(world, x, y, z, MT_SPAWNFIRE);
     S_StartSound(world, fog, Sfx::Telept as i32);
     let r: i32 = P_Random(world);
-    if r < 50 {
-        type_0 = MT_TROOP;
+    let type_0: mobjtype_t = if r < 50 {
+        MT_TROOP
     } else if r < 90 {
-        type_0 = MT_SERGEANT;
+        MT_SERGEANT
     } else if r < 120 {
-        type_0 = MT_SHADOWS;
+        MT_SHADOWS
     } else if r < 130 {
-        type_0 = MT_PAIN;
+        MT_PAIN
     } else if r < 160 {
-        type_0 = MT_HEAD;
+        MT_HEAD
     } else if r < 162 {
-        type_0 = MT_VILE;
+        MT_VILE
     } else if r < 172 {
-        type_0 = MT_UNDEAD;
+        MT_UNDEAD
     } else if r < 192 {
-        type_0 = MT_BABY;
+        MT_BABY
     } else if r < 222 {
-        type_0 = MT_FATSO;
+        MT_FATSO
     } else if r < 246 {
-        type_0 = MT_KNIGHT;
+        MT_KNIGHT
     } else {
-        type_0 = MT_BRUISER;
-    }
+        MT_BRUISER
+    };
     let (x, y, z) = targ_position(world);
     let newmobj_id = P_SpawnMobj(world, x, y, z, type_0);
     if P_LookForPlayers(world, newmobj_id, Boolean::TRUE).is_truthy() {
