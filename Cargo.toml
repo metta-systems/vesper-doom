@@ -25,23 +25,23 @@ version = "0.0.1"
 # builds Wood from a Vesper tree, it patches them to that tree's crates.
 # The profiles and lints below are copies of Vesper's.
 [workspace.dependencies]
-audio-client = { git = "https://github.com/metta-systems/vesper.git", branch = "develop" }
-compositor-client = { git = "https://github.com/metta-systems/vesper.git", branch = "develop" }
-libaudio-channel = { git = "https://github.com/metta-systems/vesper.git", branch = "develop", package = "vesper-audio-channel" }
-libcompositor-core = { git = "https://github.com/metta-systems/vesper.git", branch = "develop", package = "metta-compositor-core" }
-libdevice-driver = { git = "https://github.com/metta-systems/vesper.git", branch = "develop", package = "vesper-device-driver" }
-libheap = { git = "https://github.com/metta-systems/vesper.git", branch = "develop", package = "vesper-heap" }
-libio-channel = { git = "https://github.com/metta-systems/vesper.git", branch = "develop", package = "vesper-io-channel" }
-liblog-client = { git = "https://github.com/metta-systems/vesper.git", branch = "develop", package = "vesper-log-client" }
-libmeddle = { git = "https://github.com/metta-systems/vesper.git", branch = "develop", package = "metta-meddle" }
-libmeddle-runtime = { git = "https://github.com/metta-systems/vesper.git", branch = "develop", package = "metta-meddle-runtime" }
-libobject = { git = "https://github.com/metta-systems/vesper.git", branch = "develop", package = "vesper-objects" }
-libuser = { git = "https://github.com/metta-systems/vesper.git", branch = "develop", package = "vesper-user-runtime" }
-mailbox-client = { git = "https://github.com/metta-systems/vesper.git", branch = "develop" }
-midi-synth-client = { git = "https://github.com/metta-systems/vesper.git", branch = "develop" }
-midi-synth-protocol = { git = "https://github.com/metta-systems/vesper.git", branch = "develop" }
-vesper-input-event = { git = "https://github.com/metta-systems/vesper.git", branch = "develop" }
-vesper-synth = { git = "https://github.com/metta-systems/vesper.git", branch = "develop" }
+audio-client = { git = "https://github.com/metta-systems/vesper.git", branch = "wip" }
+compositor-client = { git = "https://github.com/metta-systems/vesper.git", branch = "wip" }
+libaudio-channel = { git = "https://github.com/metta-systems/vesper.git", branch = "wip", package = "vesper-audio-channel" }
+libcompositor-core = { git = "https://github.com/metta-systems/vesper.git", branch = "wip", package = "metta-compositor-core" }
+libdevice-driver = { git = "https://github.com/metta-systems/vesper.git", branch = "wip", package = "vesper-device-driver" }
+libheap = { git = "https://github.com/metta-systems/vesper.git", branch = "wip", package = "vesper-heap" }
+libio-channel = { git = "https://github.com/metta-systems/vesper.git", branch = "wip", package = "vesper-io-channel" }
+liblog-client = { git = "https://github.com/metta-systems/vesper.git", branch = "wip", package = "vesper-log-client" }
+libmeddle = { git = "https://github.com/metta-systems/vesper.git", branch = "wip", package = "metta-meddle" }
+libmeddle-runtime = { git = "https://github.com/metta-systems/vesper.git", branch = "wip", package = "metta-meddle-runtime" }
+libobject = { git = "https://github.com/metta-systems/vesper.git", branch = "wip", package = "vesper-objects" }
+libuser = { git = "https://github.com/metta-systems/vesper.git", branch = "wip", package = "vesper-user-runtime" }
+mailbox-client = { git = "https://github.com/metta-systems/vesper.git", branch = "wip" }
+midi-synth-client = { git = "https://github.com/metta-systems/vesper.git", branch = "wip" }
+midi-synth-protocol = { git = "https://github.com/metta-systems/vesper.git", branch = "wip" }
+vesper-input-event = { git = "https://github.com/metta-systems/vesper.git", branch = "wip" }
+vesper-synth = { git = "https://github.com/metta-systems/vesper.git", branch = "wip" }
 
 anyhow = { version = "1.0" }
 argh = { version = "0.1" }
